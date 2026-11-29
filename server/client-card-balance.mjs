@@ -10,7 +10,7 @@ export function clientCardBalance(member,now=new Date()){
  const allocation=at=>member.weekly_sessions?weeklyMonthCredits(member,member.weekly_sessions,at):Number(member.monthly_sessions??member.stripe_sessions_per_period??0);
  if(recurring&&status==='active'&&end&&end<=now&&member.initial_paid_at){
   end=monthlyPeriod(membershipAnchor(member),now).end;
-  used=0;total=allocation(now);
+  used=0;total=allocation(now)+Number(!!member.carry_credit_out&&+monthlyPeriod(membershipAnchor(member),now).start===+new Date(member.credit_period_end));
  }
  const scheduled=member.credit_period_start&&new Date(member.credit_period_start)>now;
  if(status==='active'&&scheduled)status='scheduled';
@@ -18,5 +18,5 @@ export function clientCardBalance(member,now=new Date()){
  if(status==='active'&&left===0)status='exhausted';
  const renews=recurring&&end&&member.initial_paid_at&&['active','scheduled','exhausted'].includes(status);
  return {id:member.id,name:member.membership_name,status,used,left,total,recurring,
-  nextDate:renews?end.toISOString().slice(0,10):null,nextTotal:renews?allocation(end):null};
+  nextDate:renews?end.toISOString().slice(0,10):null,nextTotal:renews?allocation(end)+Number(!!member.carry_credit_out&&+end===+new Date(member.credit_period_end)):null};
 }

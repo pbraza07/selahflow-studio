@@ -1,4 +1,5 @@
 'use client';
+import CreditCarryover from './credit-carryover';
 import OwnerMemberships from './owner-memberships';
 import ClientCardPayments,{type CardPayments} from './client-card-payments';
 import AttendanceActions from './attendance-actions';
@@ -27,7 +28,7 @@ export type Visit={sample?:boolean;paymentEmailStatus?:string;paymentEmailAt?:st
  answers?:Answer[];originalAnswers?:Answer[];customerName?:string;customerEmail?:string;customerPhone?:string;customerMemberNumber?:string;dateOfBirth?:string;firstName?:string;lastName?:string;
  originalSubmission?:{customerName:string;customerEmail:string;customerPhone:string;customAnswers?:Record<string,string|boolean>}|null;submittedAt?:string|null;policyAccepted?:boolean;policyAcceptedAt?:string|null;
 };
-type Client={currentQuestions?:Answer[];cardPayments?:CardPayments;balances?:{id:string;name:string;status:string;used:number;left:number;total:number;recurring:boolean;nextDate:string|null;nextTotal:number|null}[];enrollmentIds?:string[];paymentEmails?:number;membershipCoupons?:(ClientCoupon&{membershipId:string;planName:string})[];idUsesSequence?:boolean;
+type Client={currentQuestions?:Answer[];cardPayments?:CardPayments;balances?:{id:string;name:string;status:string;used:number;left:number;total:number;recurring:boolean;carryCredit?:boolean;periodEnd?:string;nextDate:string|null;nextTotal:number|null}[];enrollmentIds?:string[];paymentEmails?:number;membershipCoupons?:(ClientCoupon&{membershipId:string;planName:string})[];idUsesSequence?:boolean;
  membershipBadge?:MembershipBadgeDesign|null;memberNumber?:string;membershipName?:string;membershipStatus?:string;membershipAnswers?:Answer[];membershipDetails?:MembershipDetails;membershipRegistration?:{name:string;firstName:string;lastName:string;email:string;phone:string;dateOfBirth:string;memberNumber:string};dateOfBirth?:string;
  id:string;firstName?:string;lastName?:string;editToken?:string;previousMemberNumbers?:string[];profileUpdatedAt?:string;name:string;email:string;phone:string;bookedSessions:number;attendedSessions:number;
  attendanceDays:string[];serviceTypes:string[];serviceNames:string[];latestDate:string;history:Visit[];notes?:string;importColumns?:Record<string,string|boolean>;registrationAnswers?:Record<string,string|boolean>;registrationFieldLabels?:Record<string,string>;managed?:boolean;firstBooking?:Visit|null;latestBookingAnswers?:Answer[];
@@ -36,7 +37,7 @@ const humanDate=(date:string)=>date?new Date(date+'T12:00:00Z').toLocaleDateStri
  {month:'short',day:'numeric',year:'numeric',timeZone:'UTC'}):'—';
 const money=(amount:number)=>new Intl.NumberFormat('en-US',{style:'currency',currency:'USD'}).format(amount||0);
 
-type SaveAttendance=(appointment:{id:string;name:string;weeklyOverride?:boolean;nextPeriod?:boolean},status:string)=>Promise<boolean|undefined>;
+type SaveAttendance=(appointment:{id:string;name:string;weeklyOverride?:boolean},status:string)=>Promise<boolean|undefined>;
 
 function ClientAttendance({client,onSave}:{client:Client;onSave:SaveAttendance}){
  const [selectedId,setSelectedId]=useState('');
@@ -46,11 +47,11 @@ function ClientAttendance({client,onSave}:{client:Client;onSave:SaveAttendance})
  if(!visits.length)return null;
  const visit=visits.length===1?visits[0]:visits.find(v=>v.id===selectedId);
  const label=(v:Visit)=>[humanDate(v.date),timeLabel(v.time),v.serviceNames.join(', ')||v.sessionType,v.staff,v.status].filter(Boolean).join(' · ');
- async function save(options:{weeklyOverride?:boolean;nextPeriod?:boolean},status:string){
+ async function save(options:{weeklyOverride?:boolean},status:string){
   if(!visit||savingRef.current)return;
   savingRef.current=true;
   setSaving(true);
-  try{await onSave({id:visit.id,name:client.name,...(options.weeklyOverride?{weeklyOverride:true}:{}),...(options.nextPeriod?{nextPeriod:true}:{})},status);}
+  try{await onSave({id:visit.id,name:client.name,...(options.weeklyOverride?{weeklyOverride:true}:{})},status);}
   finally{savingRef.current=false;setSaving(false);}
  }
  return <details className="sf-client-card-attendance"><summary>Attendance</summary>
@@ -331,6 +332,7 @@ export default function OwnerClientDirectory({onBook,slug,onOpenPayments,onAtten
      <header><strong translate="no">{plan.name}</strong><span>{plan.status.replaceAll('_',' ')}</span></header>
      <dl>{[['Used',plan.used],['Left',plan.left],[plan.recurring?'Period total':'Package total',plan.total]].map(([label,count])=><div key={label}><dt>{label}</dt><dd>{count}</dd></div>)}</dl>
      {plan.nextDate&&<small>Next period · {humanDate(plan.nextDate)} · {plan.nextTotal} sessions on renewal</small>}
+     {plan.recurring&&plan.periodEnd&&['active','exhausted'].includes(plan.status)&&<CreditCarryover id={plan.id} checked={!!plan.carryCredit} left={plan.left} periodEnd={plan.periodEnd} onSaved={()=>reload(true)}/>}
     </section>)}
     <div className="sf-client-summary-metrics"><span><b>{c.bookedSessions}</b> sessions booked</span><span><b>{c.attendedSessions}</b> attended</span><span><b>{c.paymentEmails??0}</b> membership payment emails submitted</span></div>
     {!!c.currentQuestions?.length&&<p className="sf-client-booking-answer-preview">{c.currentQuestions.length} profile question{c.currentQuestions.length===1?'':'s'} answered · See full details</p>}

@@ -1,4 +1,3 @@
-import {canUseNextMonth} from './next-period-attendance.mjs';
 import {debitAppointmentMembershipSession} from './appointment-membership-usage.mjs';
 import {randomUUID as sessionLedgerId} from 'node:crypto';
 import {applyPastMemberCredit,sessionHasEnded} from './past-session-override.mjs';
@@ -91,11 +90,11 @@ export async function confirmBooking(options){
   const sessionId=data?.sessionId || null;
   let weeklyMember=null;
   if(data.membershipCovered===true){
-   weeklyMember=await assertWeeklyMembershipBooking(client,{owner,memberNumber:data.memberNumber,date,nextPeriod:options.nextPeriod===true,weeklyOverride:options.weeklyOverride===true,excludeIds:[id,pendingId].filter(Boolean)});
+   weeklyMember=await assertWeeklyMembershipBooking(client,{owner,memberNumber:data.memberNumber,date,weeklyOverride:options.weeklyOverride===true,excludeIds:[id,pendingId].filter(Boolean)});
    const member=(await client.query('SELECT m.billing_type,m.package_valid_days,m.weekly_limit_override,m.credit_period_start,m.credit_period_end,m.status,m.sessions_included,m.sessions_used,m.paid_through,m.initial_paid_at,m.billing_start_override,p.weekly_sessions,p.credit_eligibility FROM customer_memberships m JOIN businesses b ON b.id=m.business_id JOIN membership_plans p ON p.id=m.plan_id AND p.business_id=m.business_id WHERE b.owner_id=$1 AND m.member_number=$2',[owner,data.memberNumber])).rows[0];
    const current=services.map(s=>(config.services||[]).find(v=>v.id===s.id)||s);
    const allowed=session?session.membershipCreditAllowed!==false:current.every(s=>s.membershipCreditAllowed!==false);
-   if(!member||!(options.nextPeriod?canUseNextMonth(member,date):membershipBookingActive(member,date))||!allowed||!membershipAllows(member.credit_eligibility,{serviceIds:services.map(s=>s.id),sessionId,seriesId:session?.seriesId}))throw conflict('Membership credits do not cover this booking anymore. Refresh and book with the current price.');
+   if(!member||!membershipBookingActive(member,date)||!allowed||!membershipAllows(member.credit_eligibility,{serviceIds:services.map(s=>s.id),sessionId,seriesId:session?.seriesId}))throw conflict('Membership credits do not cover this booking anymore. Refresh and book with the current price.');
   }
 
   if(sessionId && (!session || session.id!==sessionId))
@@ -145,7 +144,7 @@ export async function confirmBooking(options){
    if(members.length!==1)throw conflict('No unique membership was found for this client ID. Choose the membership in Membership/Packages, or uncheck Use 1 membership session to record the visit without a deduction.');
    const allowed=session?session.membershipCreditAllowed!==false:currentServices.every(s=>s.membershipCreditAllowed!==false);
    if(!allowed)throw conflict('This service or session does not accept membership credits.');
-   membershipUsage=await applyPastMemberCredit(client,{owner,businessId:members[0].business_id,id:members[0].id,appointmentId:id,reason:data.pastSessionOverride.reason,attendance:'Checked in',nextPeriod:options.nextPeriod===true,deferWaiver:deferredWaiver});
+   membershipUsage=await applyPastMemberCredit(client,{owner,businessId:members[0].business_id,id:members[0].id,appointmentId:id,reason:data.pastSessionOverride.reason,attendance:'Checked in',deferWaiver:deferredWaiver});
    const saved=(await client.query('SELECT data FROM appointments WHERE owner=$1 AND id=$2',[owner,id])).rows[0];
    Object.assign(data,appointmentData(saved));
   }
@@ -155,8 +154,8 @@ export async function confirmBooking(options){
    [id,data.reviewedBy||'owner',pendingId]);
   const nextAllowance=weeklyMember?.billing_type!=='package'&&weeklyMember?.credit_period_end&&date>=new Date(weeklyMember.credit_period_end).toISOString().slice(0,10);
   const awaitingActivation=weeklyMember?.credit_period_start&&new Date(weeklyMember.credit_period_start)>new Date();
-  if((sessionId||options.nextPeriod)&&data.membershipCovered===true&&!membershipUsage&&(options.nextPeriod||!nextAllowance&&!awaitingActivation)){
-   const charge=await debitAppointmentMembershipSession(client,{owner,memberNumber:data.memberNumber,appointmentId:id,status:'Confirmed',confirmedRosterAddition:true,nextPeriod:options.nextPeriod===true,weeklyOverride:options.weeklyOverride===true,ledgerId:sessionLedgerId()});
+  if(sessionId&&data.membershipCovered===true&&!membershipUsage&&!nextAllowance&&!awaitingActivation){
+   const charge=await debitAppointmentMembershipSession(client,{owner,memberNumber:data.memberNumber,appointmentId:id,status:'Confirmed',confirmedRosterAddition:true,weeklyOverride:options.weeklyOverride===true,ledgerId:sessionLedgerId()});
    if(!charge.deducted&&!charge.alreadyDeducted)throw conflict('No eligible membership session is available for this booking.');
   }
   if(pendingId&&options.notificationOrigin)await queueApprovedBooking(client,{bookingId:id,requestId:pendingId,origin:options.notificationOrigin});

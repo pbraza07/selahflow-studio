@@ -162,43 +162,35 @@ test('past owner save and membership debit commit atomically and retries or atte
  }finally{await f.close();}
 });
 
-test('next-month override moves an existing debit, applies it once on renewal and reverses it on cancellation',async()=>{
+test('a player can move one unreserved credit, undo it, and receive it once at renewal',async()=>{
  const f=await fixture();try{
+  const {setMembershipCarryover}=await import('../server/membership-carryover.mjs');
   const {membershipAnchor,monthlyPeriod,refreshMemberPeriod}=await import('../server/membership-periods.mjs');
-  const member=(await f.db.query('SELECT * FROM customer_memberships')).rows[0];
-  const period=monthlyPeriod(membershipAnchor(member)),next=monthlyPeriod(membershipAnchor(member),period.end);
-  await f.db.query("UPDATE customer_memberships SET credit_period_start=$1,credit_period_end=$2,paid_through=$3",[period.start,period.end,next.end]);
-  await transaction(f.db,()=>applyPastMemberCredit(f.db,args));
-  const moved=await transaction(f.db,()=>applyPastMemberCredit(f.db,{...args,nextPeriod:true}));
-  assert.equal(moved.nextPeriod,true);
-  assert.equal((await transaction(f.db,()=>applyPastMemberCredit(f.db,{...args,nextPeriod:true}))).alreadyDeducted,true);
-  const before=(await f.db.query('SELECT * FROM customer_memberships')).rows[0];
-  assert.equal(before.sessions_used,0);
-  assert.equal((await f.db.query("SELECT * FROM membership_session_ledger WHERE event_type='session_used'")).rows.length,1);
-  const after=await transaction(f.db,()=>refreshMemberPeriod(f.db,before,new Date(+period.end+60000)));
-  assert.equal(after.sessions_used,1);
+  const {clientCardBalance}=await import('../server/client-card-balance.mjs');
+  const initial=new Date();initial.setUTCDate(1);initial.setUTCHours(12,0,0,0);initial.setUTCMonth(initial.getUTCMonth()-1);
+  const period=monthlyPeriod(membershipAnchor({initial_paid_at:initial})),next=monthlyPeriod(membershipAnchor({initial_paid_at:initial}),period.end);
+  await f.db.query("UPDATE customer_memberships SET initial_paid_at=$1,credit_period_start=$2,credit_period_end=$3,paid_through=$4",[initial,period.start,period.end,next.end]);
+  const get=async()=>(await f.db.query('SELECT m.*,p.weekly_sessions FROM customer_memberships m JOIN membership_plans p ON m.plan_id=p.id')).rows[0];
+  const pool={connect:async()=>f.db},opts={owner:'owner',businessId:'biz',id:'member',periodEnd:period.end.toISOString()};
+  const original=await refreshMemberPeriod(f.db,await get());
+  const preview=clientCardBalance(original);
+  await setMembershipCarryover(pool,{...opts,enabled:true});
+  await setMembershipCarryover(pool,{...opts,enabled:true});
+  const reduced=await refreshMemberPeriod(f.db,await get());
+  assert.equal(reduced.sessions_included,original.sessions_included-1);
+  assert.equal(reduced.sessions_used,0);
+  assert.equal(clientCardBalance(reduced).nextTotal,preview.nextTotal+1);
+  await setMembershipCarryover(pool,{...opts,enabled:false});
+  assert.equal((await get()).sessions_included,original.sessions_included);
+  await f.db.query("UPDATE customer_memberships SET sessions_used=sessions_included-1");
+  await f.db.query("UPDATE appointments SET date=$1,data=$2 WHERE id='visit'",[period.start.toISOString().slice(0,10),JSON.stringify({...f.data,membershipCovered:true})]);
+  await assert.rejects(setMembershipCarryover(pool,{...opts,enabled:true}),/unreserved/);
   await f.db.query("UPDATE appointments SET status='Cancelled' WHERE id='visit'");
-  assert.equal((await f.db.query('SELECT sessions_used FROM customer_memberships')).rows[0].sessions_used,0);
- }finally{await f.close();}
-});
-
-test('schedule attendance can use next-month credit with a one-visit weekly override and release it before renewal',async()=>{
- const f=await fixture();try{
-  const {membershipAnchor,monthlyPeriod,businessDate}=await import('../server/membership-periods.mjs');
-  const member=(await f.db.query('SELECT * FROM customer_memberships')).rows[0];
-  const period=monthlyPeriod(membershipAnchor(member));
-  const day=businessDate(),data=JSON.stringify({...f.data,membershipCovered:true});
-  await f.db.query("UPDATE customer_memberships SET credit_period_start=$1,credit_period_end=$2,sessions_used=sessions_included",[period.start,period.end]);
-  await f.db.query("UPDATE appointments SET date=$1,data=$2 WHERE id='visit'",[day,data]);
-  await f.db.query("INSERT INTO appointments(id,owner,date,start,duration,staff,status,data) VALUES('other-visit','owner',$1,700,60,'coach','Confirmed',$2)",[day,data]);
-  const request={owner:'owner',appointmentId:'visit',status:'Checked in',nextPeriod:true,eventId:'attendance',ledgerId:'usage',createdAt:new Date().toISOString()};
-  await assert.rejects(transaction(f.db,()=>changeAppointmentStatus(f.db,request)),/per week/);
-  assert.equal((await transaction(f.db,()=>changeAppointmentStatus(f.db,{...request,weeklyOverride:true}))).membershipDeducted,true);
-  await transaction(f.db,()=>changeAppointmentStatus(f.db,{...request,status:'No-show',eventId:'correct'}));
-  await f.db.query("UPDATE appointments SET status='Cancelled' WHERE id='visit'");
-  const result=(await f.db.query("SELECT sessions_used,sessions_included,weekly_limit_override FROM customer_memberships WHERE id='member'")).rows[0];
-  assert.equal(result.sessions_used,result.sessions_included);
-  assert.equal(result.weekly_limit_override,false);
-  assert.equal((await f.db.query("SELECT id FROM membership_session_ledger WHERE next_period_debit")).rows.length,0);
+  await setMembershipCarryover(pool,{...opts,enabled:true});
+  const after=await refreshMemberPeriod(f.db,await get(),new Date(+period.end+60000));
+  assert.equal(after.sessions_included,preview.nextTotal+1);
+  assert.equal(after.carry_credit_out,false);
+  assert.equal((await refreshMemberPeriod(f.db,await get(),new Date(+period.end+120000))).sessions_included,preview.nextTotal+1);
+  await assert.rejects(setMembershipCarryover(pool,{...opts,enabled:true}),/Refresh/);
  }finally{await f.close();}
 });

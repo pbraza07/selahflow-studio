@@ -16,7 +16,7 @@ new Function('require','exports',source)(id=>{
  return require(id);
 },exported);
 const member=(id,plan_id,extra={})=>({id,plan_id,customer_name:id==='weekly'?'Alex Example':'Jamie Example',customer_email:id+'@example.test',member_number:id.toUpperCase(),plan_name:plan_id,price_cents:10000,sessions_included:5,sessions_used:1,recorded_sessions:1,history:[],status:'active',paid_through:'2030-03-01',weekly_limit_override:false,billing_type:'membership',...extra});
-async function fixture(){
+async function fixture(enrollmentIds=['weekly','monthly']){
  const dom=new JSDOM('<div id="app"></div>',{url:'https://example.test/studio/example',pretendToBeVisual:true}),globals=['window','document','navigator','Event','fetch','IS_REACT_ACT_ENVIRONMENT'],old=Object.fromEntries(globals.map(k=>[k,Object.getOwnPropertyDescriptor(globalThis,k)]));
  for(const [k,v] of Object.entries({window:dom.window,document:dom.window.document,navigator:dom.window.navigator,Event:dom.window.Event,IS_REACT_ACT_ENVIRONMENT:true}))Object.defineProperty(globalThis,k,{value:v,configurable:true,writable:true});
  const state={enabled:false,fail:false,hold:false,deleted:false,posted:null,resolvePost:null,deferGet:false,resolveGet:null},calls=[];
@@ -36,7 +36,7 @@ async function fixture(){
   return Response.json(body);
  };
  const {createRoot}=await import('react-dom/client'),root=createRoot(document.querySelector('#app'));
- await act(async()=>root.render(React.createElement(exported.default,{slug:'example',onOpenPayments:()=>{}})));
+ await act(async()=>root.render(React.createElement(exported.default,{slug:'example',enrollmentIds,onOpenPayments:()=>{}})));
  const checkbox=id=>document.getElementById('weekly-limit-override-'+id);
  return {state,calls,checkbox,click:async id=>{await act(async()=>checkbox(id).click());},refresh:async()=>{await act(async()=>window.dispatchEvent(new Event('focus')));},cleanup:async()=>{await act(async()=>root.unmount());dom.window.close();for(const k of globals){if(old[k])Object.defineProperty(globalThis,k,old[k]);else delete globalThis[k];}}};
 }
@@ -126,7 +126,7 @@ test('canceled member deletion uses in-app confirmation, retains visible errors 
 });
 
  test('package editor exposes total sessions, optional validity and client visibility while preserving membership schedules',async()=>{
- const f=await fixture();try{
+ const f=await fixture(null);try{
   await act(async()=>[...document.querySelectorAll('button')].find(b=>b.textContent.trim()==='Create membership or package').click());
   const field=text=>[...document.querySelectorAll('label')].find(l=>l.textContent.trim().startsWith(text));
   assert.ok(field('Usage schedule'));
