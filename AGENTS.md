@@ -1,3 +1,7 @@
+# v1.3.251 release handoff — Carry unused membership sessions into the next month
+
+Player cards and membership details can set aside all currently unreserved, unused sessions for the following membership month. Existing one-session transfers keep their quantity and can include additional available sessions. Migration 111 records the quantities on both sides of renewal.
+
 # v1.3.248 release handoff — Complete, readable Excel exports
 
 Release source: v1.3.248

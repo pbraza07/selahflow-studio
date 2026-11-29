@@ -162,7 +162,7 @@ test('past owner save and membership debit commit atomically and retries or atte
  }finally{await f.close();}
 });
 
-test('a player can move one unreserved credit, undo it, and receive it once at renewal',async()=>{
+test('a player can move all unreserved credits, undo it, and receive it once at renewal',async()=>{
  const f=await fixture();try{
   const {setMembershipCarryover}=await import('../server/membership-carryover.mjs');
   const {membershipAnchor,monthlyPeriod,refreshMemberPeriod}=await import('../server/membership-periods.mjs');
@@ -177,20 +177,23 @@ test('a player can move one unreserved credit, undo it, and receive it once at r
   await setMembershipCarryover(pool,{...opts,enabled:true});
   await setMembershipCarryover(pool,{...opts,enabled:true});
   const reduced=await refreshMemberPeriod(f.db,await get());
-  assert.equal(reduced.sessions_included,original.sessions_included-1);
+  assert.equal(reduced.sessions_included,0);
   assert.equal(reduced.sessions_used,0);
-  assert.equal(clientCardBalance(reduced).nextTotal,preview.nextTotal+1);
+  assert.equal(clientCardBalance(reduced).nextTotal,preview.nextTotal+original.sessions_included);
   await setMembershipCarryover(pool,{...opts,enabled:false});
   assert.equal((await get()).sessions_included,original.sessions_included);
   await f.db.query("UPDATE customer_memberships SET sessions_used=sessions_included-1");
   await f.db.query("UPDATE appointments SET date=$1,data=$2 WHERE id='visit'",[period.start.toISOString().slice(0,10),JSON.stringify({...f.data,membershipCovered:true})]);
   await assert.rejects(setMembershipCarryover(pool,{...opts,enabled:true}),/unreserved/);
+  await f.db.query('UPDATE customer_memberships SET sessions_used=0');
+  await setMembershipCarryover(pool,{...opts,enabled:true});
+  assert.equal((await get()).carry_sessions_out,original.sessions_included-1);
   await f.db.query("UPDATE appointments SET status='Cancelled' WHERE id='visit'");
   await setMembershipCarryover(pool,{...opts,enabled:true});
   const after=await refreshMemberPeriod(f.db,await get(),new Date(+period.end+60000));
-  assert.equal(after.sessions_included,preview.nextTotal+1);
+  assert.equal(after.sessions_included,preview.nextTotal+original.sessions_included);
   assert.equal(after.carry_credit_out,false);
-  assert.equal((await refreshMemberPeriod(f.db,await get(),new Date(+period.end+120000))).sessions_included,preview.nextTotal+1);
+  assert.equal((await refreshMemberPeriod(f.db,await get(),new Date(+period.end+120000))).sessions_included,preview.nextTotal+original.sessions_included);
   await assert.rejects(setMembershipCarryover(pool,{...opts,enabled:true}),/Refresh/);
  }finally{await f.close();}
 });
