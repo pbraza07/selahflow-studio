@@ -1,4 +1,5 @@
 'use client';
+import PlayerWeeklyOverride from './player-weekly-override';
 import CreditCarryover from './credit-carryover';
 import OwnerMemberships from './owner-memberships';
 import ClientCardPayments,{type CardPayments} from './client-card-payments';
@@ -28,7 +29,7 @@ export type Visit={sample?:boolean;paymentEmailStatus?:string;paymentEmailAt?:st
  answers?:Answer[];originalAnswers?:Answer[];customerName?:string;customerEmail?:string;customerPhone?:string;customerMemberNumber?:string;dateOfBirth?:string;firstName?:string;lastName?:string;
  originalSubmission?:{customerName:string;customerEmail:string;customerPhone:string;customAnswers?:Record<string,string|boolean>}|null;submittedAt?:string|null;policyAccepted?:boolean;policyAcceptedAt?:string|null;
 };
-type Client={currentQuestions?:Answer[];cardPayments?:CardPayments;balances?:{id:string;name:string;status:string;used:number;left:number;total:number;recurring:boolean;carryCreditCount?:number;carryCredit?:boolean;periodEnd?:string;nextDate:string|null;nextTotal:number|null}[];enrollmentIds?:string[];paymentEmails?:number;membershipCoupons?:(ClientCoupon&{membershipId:string;planName:string})[];idUsesSequence?:boolean;
+type Client={currentQuestions?:Answer[];cardPayments?:CardPayments;balances?:{id:string;name:string;status:string;used:number;left:number;total:number;recurring:boolean;weeklySessions?:number|null;weeklyOverride?:boolean;carryCreditCount?:number;carryCredit?:boolean;periodEnd?:string;nextDate:string|null;nextTotal:number|null}[];enrollmentIds?:string[];paymentEmails?:number;membershipCoupons?:(ClientCoupon&{membershipId:string;planName:string})[];idUsesSequence?:boolean;
  membershipBadge?:MembershipBadgeDesign|null;memberNumber?:string;membershipName?:string;membershipStatus?:string;membershipAnswers?:Answer[];membershipDetails?:MembershipDetails;membershipRegistration?:{name:string;firstName:string;lastName:string;email:string;phone:string;dateOfBirth:string;memberNumber:string};dateOfBirth?:string;
  id:string;firstName?:string;lastName?:string;editToken?:string;previousMemberNumbers?:string[];profileUpdatedAt?:string;name:string;email:string;phone:string;bookedSessions:number;attendedSessions:number;
  attendanceDays:string[];serviceTypes:string[];serviceNames:string[];latestDate:string;history:Visit[];notes?:string;importColumns?:Record<string,string|boolean>;registrationAnswers?:Record<string,string|boolean>;registrationFieldLabels?:Record<string,string>;managed?:boolean;firstBooking?:Visit|null;latestBookingAnswers?:Answer[];
@@ -82,14 +83,17 @@ export default function OwnerClientDirectory({onBook,slug,onOpenPayments,onAtten
  const [removedSelection,setRemovedSelection]=useState<string[]>([]);
  const [showRemoved,setShowRemoved]=useState(false),[actionBusy,setActionBusy]=useState(''),[actionError,setActionError]=useState('');
  const [removing,setRemoving]=useState<Client|null>(null);
+ const loadSequence=useRef(0);
  const reload=useCallback(async(background=false)=>{
+  const request=++loadSequence.current;
   if(!background)setBusy(true);
   try{
    const r=await fetch('/api/studio/clients',{cache:'no-store'});
    const result=await r.json();
+   if(request!==loadSequence.current)return;
    if(!r.ok)throw Error(result.error||'Client records are unavailable.');
    setBookingRows(result.bookings||[]);setClients(result.clients||[]);setArchived(result.archived||[]);setPermanentDeletions(result.permanentDeletions||[]);setFormFields(result.formFields||[]);setRegistrationConfig(result.registrationConfig||{});setError('');
-  }catch(e){setError((e as Error).message);}finally{setBusy(false);}
+  }catch(e){if(request===loadSequence.current)setError((e as Error).message);}finally{if(request===loadSequence.current)setBusy(false);}
  },[]);
  useEffect(()=>{const timer=window.setInterval(()=>{if(!document.hidden)void reload(true);},15000);const focus=()=>void reload(true);window.addEventListener('focus',focus);return()=>{clearInterval(timer);window.removeEventListener('focus',focus);};},[reload]);
  useEffect(()=>{void reload();const changed=()=>void reload();window.addEventListener('selahflow:booking-reviewed',changed);window.addEventListener('selahflow:memberships-updated',changed);
@@ -332,6 +336,10 @@ export default function OwnerClientDirectory({onBook,slug,onOpenPayments,onAtten
      <header><strong translate="no">{plan.name}</strong><span>{plan.status.replaceAll('_',' ')}</span></header>
      <dl>{[['Used',plan.used],['Left',plan.left],[plan.recurring?'Period total':'Package total',plan.total]].map(([label,count])=><div key={label}><dt>{label}</dt><dd>{count}</dd></div>)}</dl>
      {plan.nextDate&&<small>Next period · {humanDate(plan.nextDate)} · {plan.nextTotal} sessions on renewal</small>}
+     {((plan.recurring&&!!plan.weeklySessions)||plan.weeklyOverride)&&<PlayerWeeklyOverride id={plan.id} checked={!!plan.weeklyOverride} onSaved={async enabled=>{
+      setClients(current=>current.map(client=>client.id===c.id?{...client,balances:client.balances?.map(balance=>balance.id===plan.id?{...balance,weeklyOverride:enabled}:balance)}:client));
+      await reload(true);
+     }}/>}
      {plan.recurring&&plan.periodEnd&&['active','exhausted'].includes(plan.status)&&<CreditCarryover id={plan.id} count={plan.carryCreditCount} checked={!!plan.carryCredit} left={plan.left} periodEnd={plan.periodEnd} onSaved={()=>reload(true)}/>}
     </section>)}
     <div className="sf-client-summary-metrics"><span><b>{c.bookedSessions}</b> sessions booked</span><span><b>{c.attendedSessions}</b> attended</span><span><b>{c.paymentEmails??0}</b> membership payment emails submitted</span></div>

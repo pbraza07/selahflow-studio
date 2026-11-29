@@ -138,3 +138,31 @@ test('canceled member deletion uses in-app confirmation, retains visible errors 
   assert.equal(f.state.posted.billingType,'package');assert.equal(f.state.posted.packageValidDays,90);assert.equal(f.state.posted.hiddenFromClients,true);assert.equal(f.state.posted.weeklySessions,null);
  }finally{await f.cleanup();}
 });
+
+test('player card saves and restores the same enrollment override and reports a rejected update',async()=>{
+ const f=await fixture();
+ const host=document.createElement('div');
+ document.body.append(host);
+ const {createRoot}=await import('react-dom/client'),root=createRoot(host);
+ try{
+  const module={};
+  const code=ts.transpileModule(readFileSync(new URL('../app/components/player-weekly-override.tsx',import.meta.url),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX}}).outputText;
+  new Function('require','exports',code)(require,module);
+  function Card(){
+   const [checked,setChecked]=React.useState(false);
+   return React.createElement(module.default,{id:'weekly',checked,onSaved:setChecked});
+  }
+  await act(async()=>root.render(React.createElement(Card)));
+  const checkbox=host.querySelector('input');
+  await act(async()=>checkbox.click());
+  assert.deepEqual(f.state.posted,{action:'setWeeklyLimitOverride',id:'weekly',enabled:true});
+  assert.equal(checkbox.checked,true);
+  f.state.fail=true;
+  await act(async()=>checkbox.click());
+  assert.equal(checkbox.checked,true);
+  assert.match(host.querySelector('[role=alert]').textContent,/could not be saved/);
+  f.state.fail=false;
+  await act(async()=>checkbox.click());
+  assert.equal(checkbox.checked,false);
+ }finally{await act(async()=>root.unmount());await f.cleanup();}
+});
