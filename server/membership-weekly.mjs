@@ -1,3 +1,4 @@
+import {creditsForRenewal} from './membership-carry-count.mjs';
 import {reservedPeriodSessions} from './reserved-period-sessions.mjs';
 import {hasUsableMembership} from './member-badge-state.mjs';
 import {membershipAnchor,monthlyPeriod,businessDate} from './membership-periods.mjs';
@@ -76,7 +77,7 @@ async function assertMonthAllocation(db,{owner,memberNumber,member,window,exclud
  const period=(await db.query('SELECT period_start,period_end,sessions_included,sessions_used FROM membership_credit_periods WHERE business_id=$1 AND membership_id=$2 AND period_start::date=$3::date AND period_end::date=$4::date ORDER BY sessions_used DESC,period_start DESC LIMIT 1',[member.business_id,member.id,window.monthStart,window.monthEnd])).rows[0];
  const current=member.credit_period_start&&member.credit_period_end&&new Date(member.credit_period_start).toISOString().slice(0,10)===window.monthStart&&new Date(member.credit_period_end).toISOString().slice(0,10)===window.monthEnd;
  const snapshot=current?member:period;
- const allocation=snapshot?Number(snapshot.sessions_included):member.weekly_sessions*window.weeks+Number(!!member.carry_credit_out&&window.monthStart===new Date(member.credit_period_end).toISOString().slice(0,10));
+ const allocation=snapshot?Number(snapshot.sessions_included):member.weekly_sessions*window.weeks+creditsForRenewal(member,window.monthStart);
  const consumed=(await db.query("SELECT DISTINCT l.appointment_id FROM membership_session_ledger l JOIN appointments a ON a.id=l.appointment_id AND a.owner=$1 WHERE l.business_id=$2 AND l.membership_id=$3 AND l.event_type='session_used' AND (CASE WHEN l.next_period_debit THEN l.usage_period_start::date ELSE a.date::date END)>=$4::date AND (CASE WHEN l.next_period_debit THEN l.usage_period_start::date ELSE a.date::date END)<$5::date",[owner,member.business_id,member.id,window.monthStart,window.monthEnd])).rows;
  const usedIds=new Set(consumed.map(x=>x.appointment_id));
  const used=Math.max(Number(snapshot?.sessions_used)||0,usedIds.size);
