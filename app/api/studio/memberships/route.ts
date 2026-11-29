@@ -249,7 +249,7 @@ export async function POST(req:Request){
      enrollmentId=enrollmentId||matches[0].id;
      if(!matches.some((m:{id:string})=>m.id===enrollmentId))throw Error('Select a membership belonging to this member ID.');
     }
-    const options={owner,businessId:business.id,id:enrollmentId,linkUnassigned:fromCalendar,appointmentId:String(input.appointmentId||''),reason:input.reason,attendance:input.attendance};
+    const options={owner,businessId:business.id,id:enrollmentId,nextPeriod:input.nextPeriod===true,linkUnassigned:fromCalendar,appointmentId:String(input.appointmentId||''),reason:input.reason,attendance:input.attendance};
     const result=input.action==='pastMemberVisits'?{visits:await pastMemberVisits(client,options)}:await applyPastMemberCredit(client,options);
     await client.query('COMMIT');return Response.json(result,{headers});
    }catch(e){await client.query('ROLLBACK');throw e;}finally{client.release();}

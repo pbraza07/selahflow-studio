@@ -17,8 +17,8 @@ export async function refreshMemberPeriod(db,member,at=new Date()){
  const anchor=membershipAnchor(member);
  const period=monthlyPeriod(anchor,now),credits=weekly?weeklyMonthCredits(member,weekly,now):Number(member.monthly_sessions??member.stripe_sessions_per_period??0);
  await db.query('INSERT INTO membership_credit_periods(business_id,membership_id,period_start,period_end,sessions_included,sessions_used) VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT DO NOTHING',[member.business_id,member.id,member.credit_period_start,member.credit_period_end,member.sessions_included,member.sessions_used]);
- await db.query('UPDATE customer_memberships SET sessions_included=$1,sessions_used=0,credit_period_start=$2,credit_period_end=$3,updated_at=now() WHERE id=$4 AND business_id=$5',[credits,period.start.toISOString(),period.end.toISOString(),member.id,member.business_id]);
- return {...member,sessions_included:credits,sessions_used:0,credit_period_start:period.start,credit_period_end:period.end};
+ const updated=await db.query('UPDATE customer_memberships SET sessions_included=$1,sessions_used=0,credit_period_start=$2,credit_period_end=$3,updated_at=now() WHERE id=$4 AND business_id=$5 RETURNING sessions_used',[credits,period.start.toISOString(),period.end.toISOString(),member.id,member.business_id]);
+ return {...member,sessions_included:credits,sessions_used:Number(updated.rows[0].sessions_used),credit_period_start:period.start,credit_period_end:period.end};
 }
 export async function refreshMembershipPeriods(pool,businessId=null){const db=await pool.connect();try{await db.query('BEGIN');const rows=(await db.query("SELECT * FROM customer_memberships WHERE ($1::text IS NULL OR business_id=$1) AND status='active' AND initial_paid_at IS NOT NULL AND (credit_period_end<=now() OR paid_through<=now()) FOR UPDATE SKIP LOCKED LIMIT 100",[businessId])).rows;for(const m of rows)await refreshMemberPeriod(db,m);await db.query('COMMIT');return rows.length;}catch(e){await db.query('ROLLBACK');throw e;}finally{db.release();}}
 
