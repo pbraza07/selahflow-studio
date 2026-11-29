@@ -1,3 +1,4 @@
+import {reservedPeriodSessions} from './reserved-period-sessions.mjs';
 import {hasUsableMembership} from './member-badge-state.mjs';
 import {membershipAnchor,monthlyPeriod,businessDate} from './membership-periods.mjs';
 
@@ -41,18 +42,27 @@ export function weeklyMonthCredits(member,weekly,at=new Date()){
 /** Caller holds the business schedule lock in an open transaction. Pending
  * requests reserve the allowance; cancellation/decline releases it. A no-show
  * continues to count. The appointment date, not check-in time, selects a week. */
-/** @param {any} db @param {{owner:string,memberNumber:string,date:string,excludeIds?:string[],nextPeriod?:boolean,weeklyOverride?:boolean,existingAppointmentId?:string}} options */
-export async function assertWeeklyMembershipBooking(db,{owner,memberNumber,date,excludeIds=[],weeklyOverride=false,nextPeriod=false,existingAppointmentId}){
+/** @param {any} db @param {{owner:string,memberNumber:string,date:string,excludeIds?:string[],weeklyOverride?:boolean,existingAppointmentId?:string}} options */
+export async function assertWeeklyMembershipBooking(db,{owner,memberNumber,date,excludeIds=[],weeklyOverride=false,existingAppointmentId}){
  const member=(await db.query('SELECT m.*,p.weekly_sessions FROM customer_memberships m JOIN businesses b ON b.id=m.business_id JOIN membership_plans p ON p.id=m.plan_id AND p.business_id=m.business_id WHERE b.owner_id=$1 AND m.member_number=$2 FOR UPDATE OF m',[owner,memberNumber])).rows[0];
- if(!member?.weekly_sessions)return member;
+ if(!member?.weekly_sessions){
+  if(member?.carry_credit_out){
+   const start=new Date(member.credit_period_start).toISOString(),end=new Date(member.credit_period_end).toISOString();
+   if(date>=start.slice(0,10)&&date<end.slice(0,10)){
+    const reserved=await reservedPeriodSessions(db,{owner,member,start,end,excludeIds});
+    if(member.sessions_included-member.sessions_used<=reserved)throw Error('No unreserved sessions remain in this membership month.');
+   }
+  }
+  return member;
+ }
  if(weeklyOverride)member.weekly_limit_override=true;
  const window=weeklyMembershipWindow(member,date);
- if(member.status!=='active'||!member.paid_through||(!nextPeriod&&date>=businessDate(member.paid_through)))throw Error('This session is outside the paid membership period. Renew the membership or choose an earlier session.');
+ if(member.status!=='active'||!member.paid_through||date>=businessDate(member.paid_through))throw Error('This session is outside the paid membership period. Renew the membership or choose an earlier session.');
  const proofs=(await db.query('SELECT appointment_id,authorized_date FROM membership_weekly_override_bookings WHERE business_id=$1 AND membership_id=$2 AND authorized_date>=$3 AND authorized_date<$4',[member.business_id,member.id,window.monthStart,window.monthEnd])).rows;
  const admitted=existingAppointmentId&&proofs.some(p=>p.appointment_id===existingAppointmentId&&p.authorized_date===date);
  // Once an override admitted a visit in a month, switching it off cannot grant
  // a second allowance on top of sessions already reserved in that month.
- const monthlyAllocation=!nextPeriod&&(member.weekly_limit_override===true||proofs.length||(await db.query('SELECT 1 FROM membership_session_ledger WHERE membership_id=$1 AND next_period_debit AND usage_period_start::date=$2::date LIMIT 1',[member.id,window.monthStart])).rows.length)?await assertMonthAllocation(db,{owner,memberNumber,member,window,excludeIds}):null;
+ const monthlyAllocation=(member.weekly_limit_override===true||member.carry_credit_out||proofs.length||(await db.query('SELECT 1 FROM membership_session_ledger WHERE membership_id=$1 AND next_period_debit AND usage_period_start::date=$2::date LIMIT 1',[member.id,window.monthStart])).rows.length)?await assertMonthAllocation(db,{owner,memberNumber,member,window,excludeIds}):null;
  if(member.weekly_limit_override===true||admitted)return {...member,weeklyWindow:window,weeklyRemaining:null,monthlyAllocation};
  const visits=(await db.query(`SELECT a.id,a.date,a.status,a.data FROM appointments a WHERE a.owner=$1 AND a.date>=$3 AND a.date<$4 AND a.status<>'Cancelled' AND a.data::jsonb->>'memberNumber'=$2 AND (a.data::jsonb->>'membershipCovered'='true' OR EXISTS(SELECT 1 FROM membership_session_ledger l WHERE l.business_id=$5 AND l.membership_id=$6 AND l.appointment_id=a.id AND l.event_type='session_used'))`,[owner,memberNumber,window.start,window.end,member.business_id,member.id])).rows;
  const pending=(await db.query("SELECT id FROM booking_requests WHERE owner_id=$1 AND date>=$3 AND date<$4 AND status='pending' AND details::jsonb->>'memberNumber'=$2 AND details::jsonb->>'membershipCovered'='true'",[owner,memberNumber,window.start,window.end])).rows;
@@ -66,7 +76,7 @@ async function assertMonthAllocation(db,{owner,memberNumber,member,window,exclud
  const period=(await db.query('SELECT period_start,period_end,sessions_included,sessions_used FROM membership_credit_periods WHERE business_id=$1 AND membership_id=$2 AND period_start::date=$3::date AND period_end::date=$4::date ORDER BY sessions_used DESC,period_start DESC LIMIT 1',[member.business_id,member.id,window.monthStart,window.monthEnd])).rows[0];
  const current=member.credit_period_start&&member.credit_period_end&&new Date(member.credit_period_start).toISOString().slice(0,10)===window.monthStart&&new Date(member.credit_period_end).toISOString().slice(0,10)===window.monthEnd;
  const snapshot=current?member:period;
- const allocation=snapshot?Number(snapshot.sessions_included):member.weekly_sessions*window.weeks;
+ const allocation=snapshot?Number(snapshot.sessions_included):member.weekly_sessions*window.weeks+Number(!!member.carry_credit_out&&window.monthStart===new Date(member.credit_period_end).toISOString().slice(0,10));
  const consumed=(await db.query("SELECT DISTINCT l.appointment_id FROM membership_session_ledger l JOIN appointments a ON a.id=l.appointment_id AND a.owner=$1 WHERE l.business_id=$2 AND l.membership_id=$3 AND l.event_type='session_used' AND (CASE WHEN l.next_period_debit THEN l.usage_period_start::date ELSE a.date::date END)>=$4::date AND (CASE WHEN l.next_period_debit THEN l.usage_period_start::date ELSE a.date::date END)<$5::date",[owner,member.business_id,member.id,window.monthStart,window.monthEnd])).rows;
  const usedIds=new Set(consumed.map(x=>x.appointment_id));
  const used=Math.max(Number(snapshot?.sessions_used)||0,usedIds.size);

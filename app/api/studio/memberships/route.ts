@@ -1,3 +1,4 @@
+import {setMembershipCarryover} from '../../../../server/membership-carryover.mjs';
 import {assignOwnerCoupon} from '../../../../server/business-coupons.mjs';
 import {deletionErrorMessage} from '../../../../server/deletion-error.mjs';
 import {reconcileMembershipPayment} from '../../../../server/membership-reconciliation.mjs';
@@ -47,7 +48,7 @@ export async function GET(req:Request){
   const ids=new URL(req.url).searchParams.get('enrollments')?.split(',').filter(Boolean)??null;
   const [plans,members,merchant,usageCounts,ledger,groups]=await Promise.all([
    pool.query('SELECT reward_every AS "rewardEvery",hidden_from_clients AS "hiddenFromClients",package_valid_days AS "packageValidDays",billing_type AS "billingType",id,name,description,interval_unit AS interval,price_cents AS "priceCents",sessions_included AS "sessionsIncluded",weekly_sessions AS "weeklySessions",group_id AS "groupId",badge,interval_count AS "intervalCount",credit_eligibility AS "creditEligibility",active FROM membership_plans WHERE business_id=$1 ORDER BY display_order,created_at DESC',[business.id]),
-   pool.query("SELECT p.reward_every AS \"rewardEvery\",(SELECT count(*)::int FROM available_reward_visits v WHERE v.business_id=m.business_id AND v.membership_id=m.id) AS \"rewardVisits\",m.weekly_limit_override,p.weekly_sessions,m.billing_type,m.id,m.price_cents,m.stripe_account_id,m.customer_name,m.customer_email,m.customer_phone,m.date_of_birth::text AS date_of_birth,m.registration_answers,m.registration_field_labels,m.created_at,m.member_number,m.sessions_included,m.sessions_used,m.plan_id,m.status,m.last_paid_at,m.initial_paid_at,m.billing_start_override,m.credit_period_start,m.credit_period_end,m.stripe_subscription_id,m.stripe_interval_unit,m.stripe_interval_count,m.paid_through,p.name AS plan_name,p.interval_unit FROM customer_memberships m JOIN membership_plans p ON p.id=m.plan_id WHERE m.business_id=$1 AND ($2::text[] IS NULL OR m.id=ANY($2)) ORDER BY m.created_at DESC LIMIT CASE WHEN $2 IS NULL THEN 200 ELSE NULL END",[business.id,ids]),
+   pool.query("SELECT p.reward_every AS \"rewardEvery\",(SELECT count(*)::int FROM available_reward_visits v WHERE v.business_id=m.business_id AND v.membership_id=m.id) AS \"rewardVisits\",m.carry_credit_out,m.weekly_limit_override,p.weekly_sessions,m.billing_type,m.id,m.price_cents,m.stripe_account_id,m.customer_name,m.customer_email,m.customer_phone,m.date_of_birth::text AS date_of_birth,m.registration_answers,m.registration_field_labels,m.created_at,m.member_number,m.sessions_included,m.sessions_used,m.plan_id,m.status,m.last_paid_at,m.initial_paid_at,m.billing_start_override,m.credit_period_start,m.credit_period_end,m.stripe_subscription_id,m.stripe_interval_unit,m.stripe_interval_count,m.paid_through,p.name AS plan_name,p.interval_unit FROM customer_memberships m JOIN membership_plans p ON p.id=m.plan_id WHERE m.business_id=$1 AND ($2::text[] IS NULL OR m.id=ANY($2)) ORDER BY m.created_at DESC LIMIT CASE WHEN $2 IS NULL THEN 200 ELSE NULL END",[business.id,ids]),
    pool.query("SELECT external_account_id,charges_enabled,onboarding_complete FROM merchant_accounts WHERE business_id=$1",[business.id]),
    pool.query("SELECT membership_id,COUNT(*)::int AS recorded_sessions FROM membership_session_ledger WHERE business_id=$1 AND event_type='session_used' GROUP BY membership_id",[business.id]),
    pool.query('SELECT l.membership_id,l.appointment_id,l.event_type,l.session_delta,l.amount_cents,l.created_at,a.status AS appointment_status,a.date AS service_date,a.data::jsonb->\'services\' AS service_names FROM membership_session_ledger l LEFT JOIN appointments a ON a.id=l.appointment_id AND a.owner=(SELECT owner_id FROM businesses WHERE id=l.business_id) WHERE l.business_id=$1 ORDER BY l.created_at DESC',[business.id]),
@@ -74,6 +75,8 @@ export async function POST(req:Request){
   const {pool,business,owner}=await ctx(req);
   const raw=await req.text();if(raw.length>8000)throw Error('Request too large.');
   const input=JSON.parse(raw);
+  if(input.nextPeriod===true)throw Error('Refresh the form and choose credit carryover on the player card.');
+  if(input.action==='setCreditCarryover')return Response.json(await setMembershipCarryover(pool,{owner,businessId:business.id,id:input.id,enabled:input.enabled,periodEnd:input.periodEnd}),{headers});
   if(input.action==='redeemVisitReward'){
    const client=await pool.connect();
    try{
@@ -249,7 +252,7 @@ export async function POST(req:Request){
      enrollmentId=enrollmentId||matches[0].id;
      if(!matches.some((m:{id:string})=>m.id===enrollmentId))throw Error('Select a membership belonging to this member ID.');
     }
-    const options={owner,businessId:business.id,id:enrollmentId,nextPeriod:input.nextPeriod===true,linkUnassigned:fromCalendar,appointmentId:String(input.appointmentId||''),reason:input.reason,attendance:input.attendance};
+    const options={owner,businessId:business.id,id:enrollmentId,linkUnassigned:fromCalendar,appointmentId:String(input.appointmentId||''),reason:input.reason,attendance:input.attendance};
     const result=input.action==='pastMemberVisits'?{visits:await pastMemberVisits(client,options)}:await applyPastMemberCredit(client,options);
     await client.query('COMMIT');return Response.json(result,{headers});
    }catch(e){await client.query('ROLLBACK');throw e;}finally{client.release();}
