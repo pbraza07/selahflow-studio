@@ -17,3 +17,9 @@
 .plot input{position:absolute;inset:0;opacity:0;cursor:crosshair;margin:0}
 .plot:focus-within,.switcher button:focus-visible{outline:2px solid #ffe497;outline-offset:3px}
 .card footer{justify-content:space-between;padding-left:3.8em;margin-top:5px}
+
+.plot{touch-action:pan-y pinch-zoom;user-select:none;cursor:crosshair}
+.plot input{pointer-events:none}
+.marker,.value{position:absolute;pointer-events:none}
+.marker{width:9px;height:9px;box-sizing:border-box;border:2px solid #103730;border-radius:50%;background:#9ff5dd;transform:translate(-50%,-50%)}
+.value{top:0;background:#d4fff2;color:#103730;border-radius:5px;padding:2px 6px;font-size:.8rem;font-weight:700;white-space:nowrap}

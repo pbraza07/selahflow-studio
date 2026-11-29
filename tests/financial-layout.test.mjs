@@ -49,6 +49,15 @@ test('financial summary tables retain exact amounts, stage filters and paid/acti
    assert.equal(toggle.getAttribute('aria-pressed'),'true');
    assert.equal(trend.querySelector('header strong').textContent,'$320.00');
    assert.match(trend.querySelector('input').getAttribute('aria-valuetext'),/320.00/);
+   const plot=trend.querySelector('input').parentElement;
+   plot.getBoundingClientRect=()=>({left:40,width:300});
+   plot.setPointerCapture=()=>{};
+   for(const [type,x,amount] of [['pointerdown',40,'$0.00'],['pointermove',340,'$320.00']]){
+    const event=new window.MouseEvent(type,{bubbles:true,clientX:x});
+    Object.assign(event,{pointerType:'touch',pointerId:1,isPrimary:true});
+    await act(async()=>plot.dispatchEvent(event));
+    assert.equal(plot.querySelector('span:last-of-type').textContent,amount);
+   }
   }
   assert.equal(table('Payment stages').querySelectorAll('tbody tr').length,4);
   assert.equal(table('Revenue summary').querySelectorAll('tbody tr').length,4);
