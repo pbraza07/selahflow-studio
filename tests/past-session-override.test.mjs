@@ -161,3 +161,44 @@ test('past owner save and membership debit commit atomically and retries or atte
  await assert.rejects(()=>confirmBooking({...failed,id:'future-attempt',date:'2099-01-01'}),/Only an owner/);
  }finally{await f.close();}
 });
+
+test('next-month override moves an existing debit, applies it once on renewal and reverses it on cancellation',async()=>{
+ const f=await fixture();try{
+  const {membershipAnchor,monthlyPeriod,refreshMemberPeriod}=await import('../server/membership-periods.mjs');
+  const member=(await f.db.query('SELECT * FROM customer_memberships')).rows[0];
+  const period=monthlyPeriod(membershipAnchor(member)),next=monthlyPeriod(membershipAnchor(member),period.end);
+  await f.db.query("UPDATE customer_memberships SET credit_period_start=$1,credit_period_end=$2,paid_through=$3",[period.start,period.end,next.end]);
+  await transaction(f.db,()=>applyPastMemberCredit(f.db,args));
+  const moved=await transaction(f.db,()=>applyPastMemberCredit(f.db,{...args,nextPeriod:true}));
+  assert.equal(moved.nextPeriod,true);
+  assert.equal((await transaction(f.db,()=>applyPastMemberCredit(f.db,{...args,nextPeriod:true}))).alreadyDeducted,true);
+  const before=(await f.db.query('SELECT * FROM customer_memberships')).rows[0];
+  assert.equal(before.sessions_used,0);
+  assert.equal((await f.db.query("SELECT * FROM membership_session_ledger WHERE event_type='session_used'")).rows.length,1);
+  const after=await transaction(f.db,()=>refreshMemberPeriod(f.db,before,new Date(+period.end+60000)));
+  assert.equal(after.sessions_used,1);
+  await f.db.query("UPDATE appointments SET status='Cancelled' WHERE id='visit'");
+  assert.equal((await f.db.query('SELECT sessions_used FROM customer_memberships')).rows[0].sessions_used,0);
+ }finally{await f.close();}
+});
+
+test('schedule attendance can use next-month credit with a one-visit weekly override and release it before renewal',async()=>{
+ const f=await fixture();try{
+  const {membershipAnchor,monthlyPeriod,businessDate}=await import('../server/membership-periods.mjs');
+  const member=(await f.db.query('SELECT * FROM customer_memberships')).rows[0];
+  const period=monthlyPeriod(membershipAnchor(member));
+  const day=businessDate(),data=JSON.stringify({...f.data,membershipCovered:true});
+  await f.db.query("UPDATE customer_memberships SET credit_period_start=$1,credit_period_end=$2,sessions_used=sessions_included",[period.start,period.end]);
+  await f.db.query("UPDATE appointments SET date=$1,data=$2 WHERE id='visit'",[day,data]);
+  await f.db.query("INSERT INTO appointments(id,owner,date,start,duration,staff,status,data) VALUES('other-visit','owner',$1,700,60,'coach','Confirmed',$2)",[day,data]);
+  const request={owner:'owner',appointmentId:'visit',status:'Checked in',nextPeriod:true,eventId:'attendance',ledgerId:'usage',createdAt:new Date().toISOString()};
+  await assert.rejects(transaction(f.db,()=>changeAppointmentStatus(f.db,request)),/per week/);
+  assert.equal((await transaction(f.db,()=>changeAppointmentStatus(f.db,{...request,weeklyOverride:true}))).membershipDeducted,true);
+  await transaction(f.db,()=>changeAppointmentStatus(f.db,{...request,status:'No-show',eventId:'correct'}));
+  await f.db.query("UPDATE appointments SET status='Cancelled' WHERE id='visit'");
+  const result=(await f.db.query("SELECT sessions_used,sessions_included,weekly_limit_override FROM customer_memberships WHERE id='member'")).rows[0];
+  assert.equal(result.sessions_used,result.sessions_included);
+  assert.equal(result.weekly_limit_override,false);
+  assert.equal((await f.db.query("SELECT id FROM membership_session_ledger WHERE next_period_debit")).rows.length,0);
+ }finally{await f.close();}
+});

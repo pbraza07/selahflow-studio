@@ -36,7 +36,7 @@ const humanDate=(date:string)=>date?new Date(date+'T12:00:00Z').toLocaleDateStri
  {month:'short',day:'numeric',year:'numeric',timeZone:'UTC'}):'—';
 const money=(amount:number)=>new Intl.NumberFormat('en-US',{style:'currency',currency:'USD'}).format(amount||0);
 
-type SaveAttendance=(appointment:{id:string;name:string},status:string)=>Promise<boolean|undefined>;
+type SaveAttendance=(appointment:{id:string;name:string;weeklyOverride?:boolean;nextPeriod?:boolean},status:string)=>Promise<boolean|undefined>;
 
 function ClientAttendance({client,onSave}:{client:Client;onSave:SaveAttendance}){
  const [selectedId,setSelectedId]=useState('');
@@ -46,11 +46,11 @@ function ClientAttendance({client,onSave}:{client:Client;onSave:SaveAttendance})
  if(!visits.length)return null;
  const visit=visits.length===1?visits[0]:visits.find(v=>v.id===selectedId);
  const label=(v:Visit)=>[humanDate(v.date),timeLabel(v.time),v.serviceNames.join(', ')||v.sessionType,v.staff,v.status].filter(Boolean).join(' · ');
- async function save(_:unknown,status:string){
+ async function save(options:{weeklyOverride?:boolean;nextPeriod?:boolean},status:string){
   if(!visit||savingRef.current)return;
   savingRef.current=true;
   setSaving(true);
-  try{await onSave({id:visit.id,name:client.name},status);}
+  try{await onSave({id:visit.id,name:client.name,...(options.weeklyOverride?{weeklyOverride:true}:{}),...(options.nextPeriod?{nextPeriod:true}:{})},status);}
   finally{savingRef.current=false;setSaving(false);}
  }
  return <details className="sf-client-card-attendance"><summary>Attendance</summary>
@@ -58,7 +58,7 @@ function ClientAttendance({client,onSave}:{client:Client;onSave:SaveAttendance})
    <option value="">Choose an appointment</option>
    {visits.map(v=><option key={v.id} value={v.id}>{label(v)}</option>)}
   </select></label>}
-  {visit&&<AttendanceActions appointment={{...visit,status:visit.status==='Checked-in'?'Checked in':visit.status}} busy={saving} onStatus={save}/>}
+  {visit&&<AttendanceActions key={visit.id} appointment={{...visit,memberNumber:client.memberNumber,status:visit.status==='Checked-in'?'Checked in':visit.status}} busy={saving} onStatus={save}/>}
  </details>;
 }
 
