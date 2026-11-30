@@ -25,11 +25,12 @@ test('owner background refresh pauses only in hidden tab and resumes when visibl
  assert.match(code,/setInterval\(tick,30000\)/,'Visible dashboard keeps original 30-second polling cadence');
  assert.match(code,/document\.removeEventListener\('visibilitychange',resume\)/,'poll listener must clean up');
 });
-test('owner API preserves payload and tenant context while loading business name in parallel',async()=>{
+test('owner API loads the business name and tenant-scoped Schedule requests in parallel',async()=>{
  const code=await source('lib/studio-handler.ts');
- assert.match(code,/const \[a,e,roster,membershipPayments,businessDetails\]=await Promise\.all\(/);
+ assert.match(code,/const \[a,e,roster,membershipPayments,businessDetails,scheduleRequests\]=await Promise\.all\(/);
  assert.match(code,/SELECT name,description,city,region,business_model,industry FROM businesses WHERE owner_id=\$1 AND status='active'/);
  assert.match(code,/reportBusinessName:businessDetails\.rows\[0\]\?\.name/);
  assert.match(code,/decorateOwnerAppointments\(visits,roster\)/);
+ assert.match(code,/listScheduleRequests\(getPool\(\),owner,config\)/);
  assert.match(code,/visibleReportPayments/);
 });
