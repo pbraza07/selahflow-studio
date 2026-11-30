@@ -1,4 +1,4 @@
-# v1.3.252 — Add clients to past sessions from Schedule
+# v1.3.252 release handoff — Add clients to past sessions from Schedule
 
 The owner roster loads saved client details by ID. Past visits can be recorded with a client-only ID or without using membership credit. Eligible members can check in and use one current session when saving. The roster targets the original occurrence even after opening hours or booking intervals change, and shows save errors inline.
 
