@@ -64,7 +64,7 @@ function ClientAttendance({client,onSave}:{client:Client;onSave:SaveAttendance})
  </details>;
 }
 
-export default function OwnerClientDirectory({onBook,slug,onOpenPayments,onAttendance}:{slug:string;onOpenPayments:()=>void;onBook:()=>void;onAttendance:SaveAttendance}){
+export default function OwnerClientDirectory({onBook,slug,onOpenPayments,onAttendance,waivers}:{waivers?:React.ReactNode;slug:string;onOpenPayments:()=>void;onBook:()=>void;onAttendance:SaveAttendance}){
  const [assignment,setAssignment]=useState<{name:string;email:string;phone:string;memberNumber?:string}|null>(null);
  const importInput=useRef<HTMLInputElement>(null);
  const [importing,setImporting]=useState(false),[importMessage,setImportMessage]=useState('');
@@ -81,6 +81,7 @@ export default function OwnerClientDirectory({onBook,slug,onOpenPayments,onAtten
  const [archived,setArchived]=useState<{id:string;name:string;email:string;phone:string}[]>([]);
  const [editing,setEditing]=useState<Client|'new'|null>(null),[saving,setSaving]=useState(false),[editError,setEditError]=useState('');
  const [removedSelection,setRemovedSelection]=useState<string[]>([]);
+ const [showWaivers,setShowWaivers]=useState(false);
  const [showRemoved,setShowRemoved]=useState(false),[actionBusy,setActionBusy]=useState(''),[actionError,setActionError]=useState('');
  const [removing,setRemoving]=useState<Client|null>(null);
  const loadSequence=useRef(0);
@@ -177,6 +178,7 @@ export default function OwnerClientDirectory({onBook,slug,onOpenPayments,onAtten
    <div><div className="sf-clients-eyebrow">CUSTOMER RELATIONSHIPS</div><h2>Client directory & attendance</h2>
     <p>Explore session and service history for customers who have booked with this business. Attendance is counted only after check-in or completion.</p></div>
    <div className="sf-clients-actions">
+   <button type="button" className="outline" aria-expanded={showWaivers} aria-controls="client-waivers" onClick={()=>setShowWaivers(v=>!v)}>{showWaivers?'Hide waivers':'See waivers'}</button>
    <button type="button" className="outline sf-client-removed-toggle" aria-expanded={showRemoved} onClick={()=>setShowRemoved(v=>!v)}>
     <ArchiveRestore size={16}/>{showRemoved?'Hide deleted clients':'Deleted clients ('+(archived.length+permanentDeletions.length)+')'}
    </button>
@@ -186,6 +188,7 @@ export default function OwnerClientDirectory({onBook,slug,onOpenPayments,onAtten
     <ExcelDownload className="primary sf-clients-export" href={exported()}><Download size={16}/> Export all to Excel</ExcelDownload>
    </div>
   </header>
+  <section id="client-waivers" hidden={!showWaivers} aria-label="Client waivers">{showWaivers&&waivers}</section>
   <div className="sf-client-removed-section">
    {showRemoved&&<div className="sf-client-removed-list">
     <p className="muted">Select Restore to return a client to the active directory.</p>

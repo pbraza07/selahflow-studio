@@ -31,7 +31,7 @@ export function filteredWorkspaceGroups(query='') {
  return workspaceGroups.map(group=>({...group,items:group.items.filter(item=>terms.every(term=>normalize(item+' '+workspaceLabels[item]+' '+workspaceDescriptions[item]+' '+(workspaceSearchTerms[item]||'')).includes(term)))})).filter(group=>group.items.length);
 }
 export function hasUnsavedWorkspaceChanges(view,config,savedConfig) {
- return (view==='Settings'||view==='Branding')&&JSON.stringify(config)!==savedConfig;
+ return (view==='Settings'||view==='Branding'||view==='Clients')&&JSON.stringify(config)!==savedConfig;
 }
 
 // Aliases open existing settings panels; authorization and saved data stay unchanged.
@@ -41,4 +41,4 @@ export function activeWorkspaceSection(view,area){
  return view==='Settings'?(area==='sessions'?'Sessions':area==='team'||area==='team-access'?'Team':area==='payments'?'Payments':'Settings'):view;
 }
 /** @type {Record<string,string>} */
-const workspaceSearchTerms={Overview:'inicio painel resumen',Calendar:'agenda calendario reservas agendamentos bookings',Sessions:'sesiones sessoes horarios',Clients:'clientes customers',Team:'equipo equipe funcionarios empleados fees percentages commissions',Memberships:'membresias assinaturas pacotes paquetes',Checkout:'pagos pagamentos ventas vendas',Reports:'informes relatorios receitas ingresos',Payments:'pagos pagamentos Stripe Helcim',Settings:'ajustes configuracoes configuracion',Branding:'marca site sitio',History:'historial historico',Security:'seguridad seguranca senha contrasena',Guide:'guia ayuda ajuda',Receptionist:'asistente assistente'};
+const workspaceSearchTerms={Overview:'inicio painel resumen',Calendar:'agenda calendario reservas agendamentos bookings',Sessions:'sesiones sessoes horarios',Clients:'clientes customers waivers signatures',Team:'equipo equipe funcionarios empleados fees percentages commissions',Memberships:'membresias assinaturas pacotes paquetes',Checkout:'pagos pagamentos ventas vendas',Reports:'informes relatorios receitas ingresos',Payments:'pagos pagamentos Stripe Helcim',Settings:'ajustes configuracoes configuracion',Branding:'marca site sitio',History:'historial historico',Security:'seguridad seguranca senha contrasena',Guide:'guia ayuda ajuda',Receptionist:'asistente assistente'};
