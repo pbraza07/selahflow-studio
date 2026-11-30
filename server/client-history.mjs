@@ -34,7 +34,7 @@ export function customerIdentity(appointment){
 export function pendingBookingAsAppointment(row){
  let info={};try{info=typeof row.details==='string'?JSON.parse(row.details):row.details||{};}catch{}
  return {
-  id:row.id,date:row.date,start:row.start_minute,duration:row.duration,staff:row.staff_id,
+  id:row.id,date:row.date,start:row.start_minute,duration:row.duration,staff:row.staff_id,bookingRequest:true,
   status:row.status==='pending'?'Pending approval':'Declined',
   data:JSON.stringify({
    name:info.customerName||'',firstName:info.firstName||'',lastName:info.lastName||'',dateOfBirth:info.dateOfBirth||'',email:info.customerEmail||'',phone:info.customerPhone||'',memberNumber:info.memberNumber||null,
@@ -130,7 +130,7 @@ export function buildClientDirectory(appointments,settings={},owner=''){
       type:savedTypes[key]||current?.type||(typeof value==='boolean'?'checkbox':'text')};
     }):[];
   const visit={
-   sample:data.sample===true,
+   sample:data.sample===true,bookingRequest:row.bookingRequest===true,
    id:String(row.id),date,time:Number(row.start)||0,duration:Number(row.duration)||0,
    serviceNames,serviceTypes:types,staff,status,attended,
    sessionType:data.sessionId?'Group session':'Individual appointment',
@@ -196,7 +196,7 @@ export function clientWorkbookSheets(clients){
   return {...details,registrationAnswers:Object.fromEntries(Object.entries(registrationAnswers||{}).map(([k,v])=>[(registrationFieldLabels?.[k]||k)+' ['+k+']',v])),membershipAnswers:answerColumns(membershipAnswers),latestBookingAnswers:answerColumns(latestBookingAnswers)};
  }));
  appendRecordColumns(sheets[1],selected.flatMap(c=>(c.history||[]).map(v=>{
-  const {answers,originalAnswers,...details}=v;
+  const {answers,originalAnswers,bookingRequest,...details}=v;
   return {clientId:c.id,memberNumber:c.memberNumber,...details,answers:answerColumns(answers),originalAnswers:answerColumns(originalAnswers)};
  })));
  return sheets;

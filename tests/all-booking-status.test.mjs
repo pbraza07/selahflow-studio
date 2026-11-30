@@ -1,3 +1,7 @@
+import {attachCardPayments} from '../server/client-card-payments.mjs';
+import {currentProfileQuestions} from '../server/current-profile-questions.mjs';
+import {createRoot} from 'react-dom/client';
+import {JSDOM} from 'jsdom';
 import {deletionErrorMessage} from '../server/deletion-error.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -26,7 +30,7 @@ test('all-client feed includes every incoming request and appointment once, with
  const dateObjects=rows.map((r,i)=>({...r,id:'date'+i,submittedAt:new Date(i?'2026-10-23T12:00:00Z':'2026-10-22T12:00:00Z'),bookingTimeline:[]}));
  assert.equal(allBookingStatusRows([{history:dateObjects}])[0].id,'date1','Postgres Date objects sort chronologically, not by weekday');
  assert.equal(rows.length,2);assert.equal(rows[0].clientName,'Blair');assert.equal(rows[1].clientName,'Alex');
- assert.equal(rows[0].status,'Pending approval');assert.equal(rows[0].answers[0].label,'Player Position');
+ assert.equal(rows[0].status,'Pending approval');assert.equal(rows[0].bookingRequest,true);assert.equal(rows[1].bookingRequest,false);assert.equal(rows[0].answers[0].label,'Player Position');
  assert.equal(rows[1].serviceTypes[0],'Activity');assert.equal(rows[1].staff,'Private Coach');
  assert.equal(filterBookingStatusRows(rows,{search:'AL010190',payment:'pending',from:'2026-10-23',to:'2026-10-23'}).length,1);
  assert.equal(filterBookingStatusRows(rows,{search:'goalkeeper'}).length,0,'Search is identity/service/team; private answers remain expandable');
@@ -59,14 +63,17 @@ test('actual clients GET is owner scoped, includes archived booking history, ded
   for(const [id,status,apt,name] of [['accepted','accepted','a','Alex'],['pending','pending',null,'Blair'],['declined','declined',null,'Casey']])await pg.query('INSERT INTO booking_requests(id,business_id,owner_id,date,start_minute,duration,staff_id,status,appointment_id,details,reviewer) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)',[id,'biz-owner-a','owner-a','2026-10-24',720,60,'coach',status,apt,JSON.stringify({...data(name),customerName:name,customerEmail:name.toLowerCase()+'@example.test',quotedPrice:67.5}),'owner']);
   const anchor=buildClientDirectory([appointment('a','Alex')],settings,'owner-a')[0].id;
   await pg.query('INSERT INTO business_client_profiles(id,owner,source_key,name,email,archived) VALUES($1,$2,$3,$4,$5,TRUE)',['archived-profile','owner-a',anchor,'Alex','alex@example.test']);
-  globalThis.__bookingStatusRoute={deletionErrorMessage,clientProfileEditToken,allBookingStatusRows,decorateBookingTimeline,buildClientDirectory,pendingBookingAsAppointment,applyClientProfiles,getPool:()=>({query:(sql,values)=>pg.query(sql,values)}),requireOwner:async req=>{const owner=req.headers.get('x-test-owner');if(!owner)throw Error('AUTH_REQUIRED');return owner;}};
-  let source=await readFile(new URL('../app/api/studio/clients/route.ts',import.meta.url),'utf8');source=source.replace(/^import .*;$/gm,'');source='const {deletionErrorMessage,clientProfileEditToken,allBookingStatusRows,decorateBookingTimeline,buildClientDirectory,pendingBookingAsAppointment,applyClientProfiles,getPool,requireOwner}=globalThis.__bookingStatusRoute;\n'+source;
+  globalThis.__bookingStatusRoute={attachCardPayments,currentProfileQuestions,deletionErrorMessage,clientProfileEditToken,allBookingStatusRows,decorateBookingTimeline,buildClientDirectory,pendingBookingAsAppointment,applyClientProfiles,getPool:()=>({query:(sql,values)=>pg.query(sql,values)}),requireOwner:async req=>{const owner=req.headers.get('x-test-owner');if(!owner)throw Error('AUTH_REQUIRED');return owner;}};
+  let source=await readFile(new URL('../app/api/studio/clients/route.ts',import.meta.url),'utf8');source=source.replace(/^import .*;$/gm,'');source='const {attachCardPayments,currentProfileQuestions,deletionErrorMessage,clientProfileEditToken,allBookingStatusRows,decorateBookingTimeline,buildClientDirectory,pendingBookingAsAppointment,applyClientProfiles,getPool,requireOwner}=globalThis.__bookingStatusRoute;\n'+source;
   const route=await import(url(compile(source)));
   const request=owner=>new Request('https://studio.example/api/studio/clients',{headers:owner?{'x-test-owner':owner}:{}});
   assert.equal((await route.GET(request())).status,401);
   const response=await route.GET(request('owner-a'));assert.equal(response.status,200);assert.match(response.headers.get('cache-control'),/private, no-store/);
   let result=await response.json();assert.equal(result.bookings.length,3);assert.equal(result.clients.length,2,'Archived profile is absent from directory but its booking remains');
-  assert.equal(result.bookings.filter(x=>x.id==='a').length,1);assert.doesNotMatch(JSON.stringify(result),/OtherTenantSecret/);
+  assert.equal(result.bookings.filter(x=>x.id==='a').length,1);
+  assert.equal(result.bookings.find(x=>x.id==='a').bookingRequest,false);
+  assert.equal(result.bookings.find(x=>x.id==='declined').bookingRequest,true);
+  assert.equal(result.bookings.find(x=>x.id==='pending').bookingRequest,true);assert.doesNotMatch(JSON.stringify(result),/OtherTenantSecret/);
   assert.equal(result.bookings.find(x=>x.id==='a').paymentTracking,'pending');
   await pg.query("INSERT INTO events(id,owner,created,kind,data) VALUES('paid','owner-a',$1,'cash_sale',$2)",['2026-10-22T14:00:00Z',JSON.stringify({bookingId:'a'})]);
   result=await (await route.GET(request('owner-a'))).json();assert.equal(result.bookings.find(x=>x.id==='a').paymentTracking,'completed');
@@ -84,11 +91,29 @@ test('all-client table renders screenshot columns, expandable answers, timelines
  const expandable=url(transpile(await readFile(new URL('../app/components/expandable-details-group.tsx',import.meta.url),'utf8')));
  const defaults=url(compile(await readFile(new URL('../lib/defaults.ts',import.meta.url),'utf8')));
  let source=await readFile(new URL('../app/components/owner-booking-status.tsx',import.meta.url),'utf8');
- for(const [from,to] of [['./expandable-details-group',expandable],['./sortable-table',sortable],['../../lib/defaults',defaults],['../../server/booking-status.mjs',new URL('../server/booking-status.mjs',import.meta.url).href],['../../server/client-registration-fields.mjs',new URL('../server/client-registration-fields.mjs',import.meta.url).href]])source=source.replace("'"+from+"'",JSON.stringify(to));
+ for(const [from,to] of [['./expandable-details-group',expandable],['./sortable-table',sortable],['lucide-react',pathToFileURL(require.resolve('lucide-react')).href],['../../lib/defaults',defaults],['../../server/booking-status.mjs',new URL('../server/booking-status.mjs',import.meta.url).href],['../../server/client-registration-fields.mjs',new URL('../server/client-registration-fields.mjs',import.meta.url).href]])source=source.replace("'"+from+"'",JSON.stringify(to));
  const {default:Component}=await import(url(transpile(source)));
  const rows=allBookingStatusRows(buildClientDirectory([...decorateBookingTimeline([appointment('a','Alex')],[],[{booking_id:'a',status:'paid',paid_at:'2026-10-22T13:00:00Z'}]),pendingBookingAsAppointment(pending)],settings,'owner-a'));
- const html=renderToStaticMarkup(React.createElement(Component,{bookings:rows}));
- for(const label of ['Booking Status','Activity date / time','Service used','Service type','Session','Team','Status / booking timeline','Payment','Quote','Alex','Blair','Booking answers (1)','Player Position','Goalkeeper','+ Booking timeline','Payment completed','Pending approval','$67.50'])assert.ok(html.includes(label),label);
+ const html=renderToStaticMarkup(React.createElement(Component,{bookings:rows,onDelete:async()=>false}));
+ for(const label of ['Booking Status','Activity date / time','Service used','Service type','Session','Team','Status / booking timeline','Payment','Quote','Alex','Blair','Delete appointment','Delete booking request','Booking answers (1)','Player Position','Goalkeeper','+ Booking timeline','Payment completed','Pending approval','$67.50'])assert.ok(html.includes(label),label);
  assert.match(html,/Expand all booking details/);assert.match(html,/sf-booking-payment completed/);assert.match(html,/sf-booking-payment pending/);assert.match(html,/Search all bookings/);assert.match(html,/2 of 2 bookings/);
- const empty=renderToStaticMarkup(React.createElement(Component,{bookings:[]}));assert.match(empty,/Incoming bookings will appear here for all clients/);
+ const dom=new JSDOM('<div id="root"></div>');
+ const previous={window:globalThis.window,document:globalThis.document,IS_REACT_ACT_ENVIRONMENT:globalThis.IS_REACT_ACT_ENVIRONMENT};
+ Object.assign(globalThis,{window:dom.window,document:dom.window.document,IS_REACT_ACT_ENVIRONMENT:true});
+ const root=createRoot(document.getElementById('root'));
+ const deleted=[];
+ try{
+  await React.act(()=>root.render(React.createElement(Component,{bookings:rows,onDelete:async(booking,onError)=>{
+   deleted.push(booking);
+   if(booking.bookingRequest)onError('Resolve the open card payment first.');
+   return false;
+  }})));
+  const click=label=>React.act(async()=>{[...document.querySelectorAll('button')].find(button=>button.textContent===label).click();});
+  await click('Delete booking request');
+  assert.deepEqual(deleted[0],{id:'request-b',name:'Blair',date:'2026-10-24',start:720,bookingRequest:true});
+  assert.equal(document.querySelector('[role="alert"]').textContent,'Resolve the open card payment first.');
+  await click('Delete appointment');
+  assert.equal(deleted[1].id,'a');assert.equal(deleted[1].bookingRequest,false);
+ }finally{await React.act(()=>root.unmount());Object.assign(globalThis,previous);dom.window.close();}
+ const empty=renderToStaticMarkup(React.createElement(Component,{bookings:[],onDelete:async()=>false}));assert.match(empty,/Incoming bookings will appear here for all clients/);
 });
