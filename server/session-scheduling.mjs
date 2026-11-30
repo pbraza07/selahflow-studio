@@ -50,10 +50,10 @@ export function sessionsForDate(config, date, staffId) {
 export function sessionTimeRestricted(config,staff,services){
  return (config.bookableSessions||[]).some(s=>s.staff===staff&&services.some(service=>service.id===s.service)&&s.onlyScheduledTime!==false);
 }
-export function selectedSession(config, date, staffId, services, start) {
+export function selectedSession(config, date, staffId, services, start, occurrenceId = null) {
   if (services.length !== 1) return null;
   return sessionsForDate(config, date, staffId)
-    .find(x => x.service === services[0].id && x.start === start) || null;
+    .find(x => x.service === services[0].id && x.start === start && (!occurrenceId || x.id === occurrenceId)) || null;
 }
 export function validateBookableSessions(config) {
   const sessions = config.bookableSessions ?? [];

@@ -1,3 +1,7 @@
+# v1.3.252 release handoff — Add clients to past sessions from Schedule
+
+The owner roster loads saved client details by ID. Past visits can be recorded with a client-only ID or without using membership credit. Eligible members can check in and use one current session when saving. The roster targets the original occurrence even after opening hours or booking intervals change, and shows save errors inline.
+
 # v1.3.251 release handoff — Carry unused membership sessions into the next month
 
 Player cards and membership details can set aside all currently unreserved, unused sessions for the following membership month. Existing one-session transfers keep their quantity and can include additional available sessions. Migration 111 records the quantities on both sides of renewal.

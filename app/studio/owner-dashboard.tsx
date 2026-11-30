@@ -117,11 +117,13 @@ const [rosterSelection,setRosterSelection]=useState<{id:string;date:string}|null
 const [ownerAnswers,setOwnerAnswers]=useState<Record<string,string|boolean>>({}),[rosterAnswers,setRosterAnswers]=useState<Record<string,string|boolean>>({});
 const [overviewAll,setOverviewAll]=useState(false);
 const [appointmentDetail,setAppointmentDetail]=useState<Any|null>(null);
-const [rosterPastOverride,setRosterPastOverride]=useState(false),[rosterOverrideReason,setRosterOverrideReason]=useState('');
+const [rosterOverrideReason,setRosterOverrideReason]=useState('');
+const [rosterError,setRosterError]=useState(''),[rosterUseCredit,setRosterUseCredit]=useState(true);
+const rosterBookingKey=useRef('');
 const [rosterCoupon,setRosterCoupon]=useState('');
 const [rosterWeekly,setRosterWeekly]=useState(false);
-const [rosterMemberNumber,setRosterMemberNumber]=useState('');
-const [rosterAddOpen,setRosterAddOpen]=useState(false),[rosterName,setRosterName]=useState(''),[rosterEmail,setRosterEmail]=useState(''),[rosterPhone,setRosterPhone]=useState('');
+const [rosterClient,setRosterClient]=useState({...emptyOwnerBookingClient}),[rosterLookup,setRosterLookup]=useState('');
+const [rosterAddOpen,setRosterAddOpen]=useState(false);
 const [appointmentListOpen,setAppointmentListOpen]=useState(false);
 
 const [view,setViewState]=useState('Overview'),[config,setConfig]=useState<Any>(defaultSettings),[appointments,setAppointments]=useState<Any[]>([]),[events,setEvents]=useState<Any[]>([]),[loading,setLoading]=useState(true),[error,setError]=useState(''),[toast,setToast]=useState(''),[date,setDate]=useState(today()),[staffFilter,setStaffFilter]=useState('all'),[search,setSearch]=useState(''),[modal,setModal]=useState(false),[portal,setPortal]=useState(false),[step,setStep]=useState(1),[selected,setSelected]=useState<string[]>([]),[provider,setProvider]=useState(''),[slots,setSlots]=useState<number[]>([]),[ownerEarliestStart,setOwnerEarliestStart]=useState<number|null>(null),[ownerFirstAvailable,setOwnerFirstAvailable]=useState<number|null>(null),[slot,setSlot]=useState<number|null>(null),[busy,setBusy]=useState(false),[booked,setBooked]=useState(''),[bookedMembershipUsage,setBookedMembershipUsage]=useState<Any>(null),[cart,setCart]=useState<Any[]>([]),[category,setCategory]=useState('All'),[chat,setChat]=useState(false),[mobile,setMobile]=useState(false),[range,setRange]=useState('Today'),[settingsTab,setSettingsTab]=useState<(typeof SETTINGS_AREAS)[number]['id']>('business'),[calendarMode,setCalendarMode]=useState<'day'|'week'|'month'>('day');
@@ -204,7 +206,7 @@ useEffect(()=>{refresh();fetch('/api/business',{cache:'no-store'}).then(r=>r.jso
  document.addEventListener('visibilitychange',resume);
  return()=>{window.clearInterval(timer);document.removeEventListener('visibilitychange',resume);};
 },[view]);useEffect(()=>{const listener=()=>refresh();window.addEventListener('selahflow:booking-reviewed',listener);window.addEventListener('selahflow:memberships-updated',listener);return()=>{window.removeEventListener('selahflow:booking-reviewed',listener);window.removeEventListener('selahflow:memberships-updated',listener);};},[]);useEffect(()=>{if(toast){const t=setTimeout(()=>setToast(''),4500);return()=>clearTimeout(t);}},[toast]);
-async function action(data:Any,onError?:(message:string)=>void){setBusy(true);try{const r=await fetch('/api/studio',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...data,key:crypto.randomUUID()})});const d=await r.json() as Any;if(r.status===401){window.location.assign('/login');return;}if(!r.ok)throw Error(d.error);return d;}catch(e){setToast((e as Error).message);onError?.((e as Error).message);return null;}finally{setBusy(false);}}
+async function action(data:Any,onError?:(message:string)=>void){setBusy(true);try{const r=await fetch('/api/studio',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...data,key:data.key||crypto.randomUUID()})});const d=await r.json() as Any;if(r.status===401){window.location.assign('/login');return;}if(!r.ok)throw Error(d.error);return d;}catch(e){setToast((e as Error).message);onError?.((e as Error).message);return null;}finally{setBusy(false);}}
 const slotRequest=useRef(0);
 const active=appointments.filter(a=>a.status!=='Cancelled'&&a.status!=='No-show');
 const display=appointments;
@@ -241,23 +243,45 @@ async function toggleSessionFull(full:boolean){
  }
 }
 async function addRosterCustomer(){
- if(!selectedRosterSession||!selectedSessionRoster||selectedSessionRoster.remaining<=0){setToast('No seats are available.');return;}
- const service=config.services.find((v:Any)=>v.id===selectedRosterSession.service);
- if(!service){setToast('Session service not found.');return;}
- const result=await action({action:'book',weeklyOverride:rosterWeekly,memberNumber:rosterMemberNumber.trim().toUpperCase(),applyPastMembership:rosterIsPast&&!!rosterMemberNumber.trim(),couponCode:rosterCoupon,pastSessionOverride:rosterPastOverride,overrideReason:rosterOverrideReason,date:selectedRosterSession.date,staff:selectedRosterSession.staff,start:selectedRosterSession.start,services:[service.id],expectedPrice:service.price,expectedDuration:service.duration,name:rosterName.trim(),email:rosterEmail.trim(),phone:rosterPhone.trim(),customAnswers:rosterAnswers,channel:'Front desk'});
- if(result?.ok){setRosterAddOpen(false);setRosterCoupon('');setRosterWeekly(false);setRosterMemberNumber('');setRosterName('');setRosterEmail('');setRosterPhone('');await refresh();setToast('Customer added to this session.');}
+ setRosterError('');
+ if(!selectedRosterSession||!selectedSessionRoster||selectedSessionRoster.remaining<=0){setRosterError('No seats are available.');return;}
+ if(!rosterService){setRosterError('Session service not found.');return;}
+ const result=await action({
+  action:'book',key:rosterBookingKey.current,weeklyOverride:rosterWeekly,sessionId:rosterIsPast?selectedRosterSession.id:undefined,
+  memberNumber:rosterClient.memberNumber,dateOfBirth:rosterClient.dateOfBirth,
+  applyPastMembership:rosterIsPast&&rosterUseCredit&&rosterCredit.covered,
+  couponCode:rosterCoupon,pastSessionOverride:rosterIsPast,
+  overrideReason:rosterOverrideReason.trim()||'Owner recorded a past session from Schedule',
+  date:selectedRosterSession.date,staff:selectedRosterSession.staff,start:selectedRosterSession.start,
+  services:[rosterService.id],expectedPrice:rosterService.price,expectedDuration:rosterService.duration,
+  name:rosterClient.name.trim(),email:rosterClient.email.trim(),phone:rosterClient.phone.trim(),
+  customAnswers:rosterAnswers,channel:'Front desk'
+ },setRosterError);
+ if(result?.ok){
+  resetRosterAdd();
+  await refresh();
+  setToast(result.membershipUsage?'Customer checked in and one membership session used.':'Customer added to this session.');
+ }
 }
 async function removeRosterCustomer(client:Any){
  if(!window.confirm('Remove '+client.name+' from this session? Their booking will be cancelled and the seat released.'))return;
  const result=await action({action:'status',id:client.bookingId,status:'Cancelled'});
  if(result?.ok){await refresh();setToast('Customer removed and seat released.');}
 }
-function openSessionRoster(session:Any){setRosterWeekly(false);setRosterMemberNumber('');setRosterPastOverride(false);setRosterOverrideReason('');setRosterAnswers({});setRosterAddOpen(false);setRosterSelection({id:session.id,date:session.date});}
+function resetRosterAdd(){
+ setRosterWeekly(false);setRosterClient({...emptyOwnerBookingClient});setRosterLookup('');
+ setRosterUseCredit(true);setRosterCoupon('');setRosterOverrideReason('');
+ setRosterError('');setRosterAnswers({});setRosterAddOpen(false);
+ rosterBookingKey.current=crypto.randomUUID();
+}
+function openSessionRoster(session:Any){resetRosterAdd();setRosterSelection({id:session.id,date:session.date});}
 const selectedRosterSession=rosterSelection?ownerCalendarSessions(config,rosterSelection.date,undefined)
  .find((session:Any)=>session.id===rosterSelection.id):null;
 const selectedSessionRoster=selectedRosterSession?sessionRosterForOwner(selectedRosterSession,appointments):null;
+const rosterService=config.services.find((service:Any)=>service.id===selectedRosterSession?.service);
 const rosterClock=easternClock();
-const rosterIsPast=!!selectedRosterSession&&(selectedRosterSession.date<rosterClock.date||selectedRosterSession.date===rosterClock.date&&selectedRosterSession.start+Number(config.services.find((s:Any)=>s.id===selectedRosterSession.service)?.duration||0)<=rosterClock.minutes);
+const rosterIsPast=!!selectedRosterSession&&(selectedRosterSession.date<rosterClock.date||selectedRosterSession.date===rosterClock.date&&selectedRosterSession.start+Number(rosterService?.duration||0)<=rosterClock.minutes);
+const rosterCredit=ownerBookingQuote({services:config.services.filter((service:Any)=>service.id===selectedRosterSession?.service),session:selectedRosterSession,date:selectedRosterSession?.date||'',past:true,membership:rosterClient.membership,loaded:rosterLookup==='loaded'});
 useEffect(()=>{
  if(!rosterSelection)return;
  const dismiss=(e:KeyboardEvent)=>{if(e.key==='Escape')setRosterSelection(null);};
@@ -655,10 +679,19 @@ return <div className="app-shell" data-business-slug={publicSlug||businessSlug} 
  </div>
  </>}
  {rosterAddOpen&&<form onSubmit={e=>{e.preventDefault();void addRosterCustomer();}} style={{display:'grid',gap:10,marginBottom:18}}>
- <><label>Membership / Client ID (optional)<input maxLength={8} value={rosterMemberNumber} onChange={e=>setRosterMemberNumber(e.target.value.toUpperCase())}/></label>{rosterMemberNumber&&<label><input type="checkbox" checked={rosterWeekly} onChange={e=>setRosterWeekly(e.target.checked)}/> Override weekly limit for this session</label>}<label>Coupon code (optional)<input maxLength={40} value={rosterCoupon} onChange={e=>setRosterCoupon(e.target.value)}/></label>{rosterIsPast&&<fieldset><legend>Past-session override</legend><label className="sf-toggle-row"><input type="checkbox" required checked={rosterPastOverride} onChange={e=>setRosterPastOverride(e.target.checked)}/> Record this client in a session that already ended</label><label>Reason<input required minLength={5} maxLength={500} value={rosterOverrideReason} onChange={e=>setRosterOverrideReason(e.target.value)}/></label><p>Use the client’s existing full name and email to link their ID and signed waiver. Records the booking without charging or sending a new booking email. Enter a membership ID to check in the client and deduct one available session now.</p></fieldset>}</><label>Customer name<input required maxLength={100} value={rosterName} onChange={e=>setRosterName(e.target.value)}/></label>
- <label>Email<input required type="email" maxLength={200} value={rosterEmail} onChange={e=>setRosterEmail(e.target.value)}/></label>
- <label>Phone<input type="tel" maxLength={40} value={rosterPhone} onChange={e=>setRosterPhone(e.target.value)}/></label>
- <RegistrationFields config={config} form="booking" customOnly sessionId={selectedRosterSession.id} serviceIds={[selectedRosterSession.service]} values={{}} answers={rosterAnswers} onValue={()=>{}} onAnswer={(id,value)=>setRosterAnswers(a=>({...a,[id]:value}))}/><button type="submit" className="primary" disabled={busy||!rosterName.trim()||!rosterEmail.trim()}>Confirm and add customer</button>
+ <OwnerBookingClientFields slug={publicSlug} client={rosterClient} setClient={setRosterClient} setAnswers={setRosterAnswers} setLookup={setRosterLookup}/>
+ {!rosterIsPast&&rosterClient.membership&&<label className="sf-toggle-row"><input type="checkbox" checked={rosterWeekly} onChange={e=>setRosterWeekly(e.target.checked)}/> Override weekly limit for this session</label>}
+ <label>Coupon code (optional)<input maxLength={40} value={rosterCoupon} onChange={e=>setRosterCoupon(e.target.value)}/></label>
+ {rosterIsPast&&<fieldset>
+  <legend>Past session</legend>
+  <p>This records the visit on its original date without charging the client or sending a booking confirmation.</p>
+  {rosterCredit.covered&&<label className="sf-toggle-row"><input type="checkbox" checked={rosterUseCredit} onChange={e=>setRosterUseCredit(e.target.checked)}/> Check in and use 1 current membership session</label>}
+  {rosterLookup==='loaded'&&!rosterCredit.covered&&<p>{rosterCredit.message} You can still record this visit.</p>}
+  <label>Note (optional)<input minLength={5} maxLength={500} value={rosterOverrideReason} onChange={e=>setRosterOverrideReason(e.target.value)}/></label>
+ </fieldset>}
+ <RegistrationFields config={config} form="booking" customOnly sessionId={selectedRosterSession.id} serviceIds={[selectedRosterSession.service]} values={{}} answers={rosterAnswers} onValue={()=>{}} onAnswer={(id,value)=>setRosterAnswers(a=>({...a,[id]:value}))}/>
+ {rosterError&&<p className="sf-session-reschedule-error" role="alert">{rosterError}</p>}
+ <button type="submit" className="primary" disabled={busy||!rosterClient.name.trim()||!rosterClient.email.trim()||!!rosterClient.memberNumber&&rosterLookup!=='loaded'}>{busy?'Saving…':'Confirm and add customer'}</button>
  </form>}
  <div className="sf-roster-metrics">
     <div><small>Customers registered</small><b>{selectedSessionRoster.booked}</b></div>

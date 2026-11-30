@@ -1,3 +1,9 @@
+# v1.3.252 — Past Schedule bookings
+
+Release source: v1.3.252
+
+Owners can add clients directly to past session rosters and choose whether to use an eligible current membership session.
+
 Release source: v1.3.251
 
 # v1.3.248 release handoff — Complete, readable Excel exports
