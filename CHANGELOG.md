@@ -1,3 +1,9 @@
+# v1.3.253 release handoff — Delete Schedule bookings in any status
+
+Release source: v1.3.253
+
+Owners can open and delete an individual appointment or unconfirmed request from Schedule, including declined, cancelled and pending requests. Non-attending requests do not occupy seats. The deletion continues to preserve payment records and blocks removal while a card payment is open.
+
 # v1.3.252 — Add clients to past sessions from Schedule
 
 The owner roster loads saved client details by ID. Past visits can be recorded with a client-only ID or without using membership credit. Eligible members can check in and use one current session when saving. The roster targets the original occurrence even after opening hours or booking intervals change, and shows save errors inline.

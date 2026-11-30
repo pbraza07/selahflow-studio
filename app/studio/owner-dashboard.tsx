@@ -117,6 +117,8 @@ const [rosterSelection,setRosterSelection]=useState<{id:string;date:string}|null
 const [ownerAnswers,setOwnerAnswers]=useState<Record<string,string|boolean>>({}),[rosterAnswers,setRosterAnswers]=useState<Record<string,string|boolean>>({});
 const [overviewAll,setOverviewAll]=useState(false);
 const [appointmentDetail,setAppointmentDetail]=useState<Any|null>(null);
+const [scheduleRequests,setScheduleRequests]=useState<Any[]>([]);
+const [scheduleDeleteError,setScheduleDeleteError]=useState('');
 const [rosterOverrideReason,setRosterOverrideReason]=useState('');
 const [rosterError,setRosterError]=useState(''),[rosterUseCredit,setRosterUseCredit]=useState(true);
 const rosterBookingKey=useRef('');
@@ -186,7 +188,7 @@ useEffect(()=>{
  document.addEventListener('keydown',keyboard);
  return()=>{document.body.style.overflow=previous;document.removeEventListener('keydown',keyboard);desktop.removeEventListener('change',close);menuButton.current?.focus();};
 },[mobile]);
-async function refresh(forceConfig=false){try{const r=await fetch('/api/studio');const d=await r.json() as Any;if(r.status===401){window.location.assign('/login');return;}if(!r.ok)throw Error(d.error);if(forceConfig||!draftGuard.current){setConfig(d.config);setSavedConfig(JSON.stringify(d.config));}setReportBusinessName(d.reportBusinessName||d.config.name);setAppointments(d.appointments.map((booking:Any)=>booking.clientProfileDeleted?{...booking,...booking.calendarClientDetails}:booking));setEvents(d.events);setError('');}catch(e){setError((e as Error).message);}finally{setLoading(false);}}
+async function refresh(forceConfig=false){try{const r=await fetch('/api/studio');const d=await r.json() as Any;if(r.status===401){window.location.assign('/login');return;}if(!r.ok)throw Error(d.error);if(forceConfig||!draftGuard.current){setConfig(d.config);setSavedConfig(JSON.stringify(d.config));}setReportBusinessName(d.reportBusinessName||d.config.name);setAppointments(d.appointments.map((booking:Any)=>booking.clientProfileDeleted?{...booking,...booking.calendarClientDetails}:booking));setScheduleRequests(d.scheduleRequests||[]);setEvents(d.events);setError('');}catch(e){setError((e as Error).message);}finally{setLoading(false);}}
 const refreshTeamAllowance=useCallback(async()=>{try{
  const r=await fetch('/api/business',{cache:'no-store'}),d=await r.json();
  if(r.ok&&d.business){setTeamLimit(d.business.teamLimit??1);setCurrentPlan(d.business.planBenefits?.code||'free');setPlanBenefits(d.business.planBenefits||null);}
@@ -210,6 +212,8 @@ async function action(data:Any,onError?:(message:string)=>void){setBusy(true);tr
 const slotRequest=useRef(0);
 const active=appointments.filter(a=>a.status!=='Cancelled'&&a.status!=='No-show');
 const display=appointments;
+const scheduleBookings=[...appointments,...scheduleRequests];
+const scheduleById=new Map(scheduleBookings.map(booking=>[booking.id,booking]));
 const day=display.filter(a=>(a.date===date||(view==='Overview'&&overviewAll))&&(staffFilter==='all'||a.staff===staffFilter));
 const businessTypes=businessServiceTypes(config.services||[]);
 const serviceAccent=(name:string)=>{const service=(config.services||[]).find((v:Any)=>v.name===name);return businessTypes.find((v:{name:string;color:string})=>v.name===service?.category?.trim())?.color;};
@@ -274,10 +278,10 @@ function resetRosterAdd(){
  setRosterError('');setRosterAnswers({});setRosterAddOpen(false);
  rosterBookingKey.current=crypto.randomUUID();
 }
-function openSessionRoster(session:Any){resetRosterAdd();setRosterSelection({id:session.id,date:session.date});}
+function openSessionRoster(session:Any){setScheduleDeleteError('');resetRosterAdd();setRosterSelection({id:session.id,date:session.date});}
 const selectedRosterSession=rosterSelection?ownerCalendarSessions(config,rosterSelection.date,undefined)
  .find((session:Any)=>session.id===rosterSelection.id):null;
-const selectedSessionRoster=selectedRosterSession?sessionRosterForOwner(selectedRosterSession,appointments):null;
+const selectedSessionRoster=selectedRosterSession?sessionRosterForOwner(selectedRosterSession,scheduleBookings):null;
 const rosterService=config.services.find((service:Any)=>service.id===selectedRosterSession?.service);
 const rosterClock=easternClock();
 const rosterIsPast=!!selectedRosterSession&&(selectedRosterSession.date<rosterClock.date||selectedRosterSession.date===rosterClock.date&&selectedRosterSession.start+Number(rosterService?.duration||0)<=rosterClock.minutes);
@@ -406,11 +410,24 @@ async function status(a:Any,s:string){
   return true;
  }
 }
-async function deleteCalendarAppointment(appointment:Any){
- if(view!=='Calendar'||!window.confirm('Delete the appointment for '+appointment.name+' on '+appointment.date+' at '+timeLabel(appointment.start)+'?'))return;
- const result=await action({action:'deleteAppointments',ids:[appointment.id]});
- if(result){setAppointmentDetail(null);await refresh();setToast('Appointment deleted.');}
+function openAppointmentDetail(booking:Any){
+ setScheduleDeleteError('');
+ setAppointmentDetail(booking);
 }
+async function deleteCalendarAppointment(appointment:Any){
+ if(view!=='Calendar')return;
+ const label=appointment.bookingRequest?'booking request':'appointment';
+ if(!window.confirm('Permanently delete the '+label+' for '+appointment.name+' on '+appointment.date+' at '+timeLabel(appointment.start)+'?'))return;
+ setScheduleDeleteError('');
+ const result=await action({action:'deleteAppointments',ids:[appointment.id],bookingRequest:appointment.bookingRequest===true},setScheduleDeleteError);
+ if(result){
+  setAppointmentDetail(null);
+  await refresh();
+  window.dispatchEvent(new Event('selahflow:schedule-booking-deleted'));
+  setToast(appointment.bookingRequest?'Booking request deleted.':'Appointment deleted.');
+ }
+}
+
 function download(){downloadExcel('Appointments',reportAppointments.map(a=>({...a,teamMember:config.staff.find((s:Any)=>s.id===a.staff)?.name||a.staff})),['Date','Name','Email','Phone','Member Number','Services','Status','Price']);}
 function add(item:Any){setCart(old=>old.some(x=>x.id===item.id)?old.map(x=>x.id===item.id?{...x,qty:x.qty+1}:x):[...old,{...item,qty:1}]);}
 
@@ -443,15 +460,15 @@ return <div className="app-shell" data-business-slug={publicSlug||businessSlug} 
 {view==='Calendar'&&<OwnerKiosk/>}
 {view==='Calendar'&&<OwnerTeamTracking selectedDate={date} onDateChange={setDate} onChanged={()=>void refresh()}/>}
 {view==='Calendar'&&<div className="sf-calendar-modes" role="group" aria-label="Calendar view">{(['day','week','month'] as const).map(mode=><button type="button" key={mode} className={calendarMode===mode?'primary':'outline'} aria-pressed={calendarMode===mode} onClick={()=>setCalendarMode(mode)}>{mode==='day'?'Daily':mode==='week'?'Weekly':'Monthly'}</button>)}</div>}
-{view==='Calendar'&&<section id="owner-appointment-list" className="panel padded" style={{margin:'16px 0'}}><div style={{display:'flex',justifyContent:'space-between',alignItems:'center',gap:12,flexWrap:'wrap'}}><div><h3>All appointments · List view</h3><p className="muted">View appointments across all dates and manage individual records.</p></div><button type="button" className="outline" onClick={()=>setAppointmentListOpen(v=>!v)}>{appointmentListOpen?'Hide list':'Show all appointments ('+appointments.length+')'}</button></div>
+{view==='Calendar'&&<section id="owner-appointment-list" className="panel padded" style={{margin:'16px 0'}}><div style={{display:'flex',justifyContent:'space-between',alignItems:'center',gap:12,flexWrap:'wrap'}}><div><h3>All bookings · List view</h3><p className="muted">View appointments and booking requests across all dates and statuses.</p></div><button type="button" className="outline" onClick={()=>setAppointmentListOpen(v=>!v)}>{appointmentListOpen?'Hide list':'Show all bookings ('+scheduleBookings.length+')'}</button></div>
  {appointmentListOpen&&<>
- <div className="table-wrap"><SortableTable><thead><tr><th>Date</th><th>Time</th><th>Client</th><th>Service</th><th>Team member</th><th>Status</th><th>Action</th></tr></thead><tbody>{[...appointments].sort((a:Any,b:Any)=>b.date.localeCompare(a.date)||a.start-b.start).map((a:Any)=><tr key={a.id}><td>{a.date}</td><td data-sort-value={a.start}>{timeLabel(a.start)}</td><td translate="no">{a.name}</td><td>{(a.services||[]).join(', ')}</td><td>{config.staff.find((m:Any)=>m.id===a.staff)?.name||a.staff}</td><td>{a.status}</td><td><OwnerOnsitePayment appointment={a} config={config} onChanged={refresh}/><AttendanceActions appointment={a} busy={busy} onStatus={(a,s)=>void status(a,s)}/><button type="button" className="text-button" onClick={()=>{setView('Calendar');setAppointmentDetail(a);}}>View appointment</button></td></tr>)}</tbody></SortableTable>{appointments.length===0&&<p className="muted">No appointments yet.</p>}</div></>}
+ <div className="table-wrap"><SortableTable><thead><tr><th>Date</th><th>Time</th><th>Client</th><th>Service</th><th>Team member</th><th>Status</th><th>Action</th></tr></thead><tbody>{[...scheduleBookings].sort((a:Any,b:Any)=>b.date.localeCompare(a.date)||a.start-b.start).map((a:Any)=><tr key={a.id}><td>{a.date}</td><td data-sort-value={a.start}>{timeLabel(a.start)}</td><td translate="no">{a.name}</td><td>{(a.services||[]).join(', ')}</td><td>{config.staff.find((m:Any)=>m.id===a.staff)?.name||a.staff}</td><td>{a.status}</td><td>{!a.bookingRequest&&<><OwnerOnsitePayment appointment={a} config={config} onChanged={refresh}/><AttendanceActions appointment={a} busy={busy} onStatus={(a,s)=>void status(a,s)}/></>}<button type="button" className="text-button" onClick={()=>openAppointmentDetail(a)}>{a.bookingRequest?'View request':'View appointment'}</button></td></tr>)}</tbody></SortableTable>{scheduleBookings.length===0&&<p className="muted">No bookings yet.</p>}</div></>}
  </section>}
 {view==='Calendar'&&calendarMode!=='day'?<div className="sf-calendar-period"><h3>{calendarMode==='week'?'Week of '+new Date(date+'T12:00:00').toLocaleDateString() : new Date(date+'T12:00:00').toLocaleDateString('en-US',{month:'long',year:'numeric'})}</h3>
  <div className="sf-calendar-period-grid">{Array.from({length:calendarMode==='week'?7:new Date(Number(date.slice(0,4)),Number(date.slice(5,7)),0).getDate()},(_,i)=>{
  const base=new Date(date+'T12:00:00');if(calendarMode==='week')base.setDate(base.getDate()-base.getDay()+i);else base.setDate(1+i);
  const key=base.getFullYear()+'-'+String(base.getMonth()+1).padStart(2,'0')+'-'+String(base.getDate()).padStart(2,'0');
- const bookings=display.filter((a:Any)=>a.date===key&&a.status!=='Cancelled'&&(staffFilter==='all'||a.staff===staffFilter));
+ const bookings=scheduleBookings.filter((a:Any)=>a.date===key&&(staffFilter==='all'||a.staff===staffFilter));
  const periodSessions=sessionsOn(key,staffFilter==='all'?undefined:staffFilter);
  const belongs=(a:Any,s:Any)=>a.sessionId===s.id&&a.date===s.date&&a.staff===s.staff&&a.start===s.start;
  return <div key={key} className={'sf-calendar-period-day'+(key===date?' selected':'')}>
@@ -460,16 +477,16 @@ return <div className="app-shell" data-business-slug={publicSlug||businessSlug} 
    <span>{bookings.length} booking{bookings.length===1?'':'s'}</span>
 
   </button>
-  {bookings.filter((a:Any)=>!periodSessions.some((s:Any)=>belongs(a,s))).map((a:Any)=><button type="button" className="outline" key={a.id} onClick={()=>setAppointmentDetail(a)}>{timeLabel(a.start)} · <span translate="no">{a.name}</span> · {a.status}</button>)}
+  {bookings.filter((a:Any)=>!periodSessions.some((s:Any)=>belongs(a,s))).map((a:Any)=><button type="button" className="outline" key={a.id} onClick={()=>openAppointmentDetail(a)}>{timeLabel(a.start)} · <span translate="no">{a.name}</span> · {a.status}</button>)}
   {periodSessions.map((session:Any)=><section className="sf-period-session" key={session.id}><button
    type="button" className="sf-session-chip sf-session-roster-trigger" key={session.id}
    style={{'--sf-service-accent':serviceAccent(config.services.find((v:Any)=>v.id===session.service)?.name||'')||'#387459'} as CSSProperties}
    onClick={()=>openSessionRoster(session)} aria-label={'View registered customers for '+sessionLabel(session)+' on '+key}>
    <Users size={13} aria-hidden="true"/> {timeLabel(session.start)} · {sessionLabel(session)} · {sessionLeft(session)}/{session.capacity} slots left · View clients
-  </button><div className="sf-period-session-clients">{bookings.filter((a:Any)=>belongs(a,session)).map((a:Any)=><button type="button" className="sf-session-client" key={a.id} onClick={()=>setAppointmentDetail(a)}><b translate="no">{a.name}</b><span>{a.status}</span></button>)}</div></section>)}
+  </button><div className="sf-period-session-clients">{bookings.filter((a:Any)=>belongs(a,session)).map((a:Any)=><button type="button" className="sf-session-client" key={a.id} onClick={()=>openAppointmentDetail(a)}><b translate="no">{a.name}</b><span>{a.status}</span></button>)}</div></section>)}
  </div>;
  })}</div></div>:null}
-{view==='Calendar'&&calendarMode==='day'?<OwnerDayCalendar config={config} appointments={appointments} sessions={sessionsOn(date,staffFilter==='all'?undefined:staffFilter)} date={date} staffFilter={staffFilter} serviceAccent={serviceAccent} sessionLeft={sessionLeft} onAppointment={setAppointmentDetail} onSession={openSessionRoster} onPlan={setCalendarAction}/>:<div className="table-wrap"><SortableTable><thead><tr><th>CLIENT</th><th>SERVICE</th><th>TEAM MEMBER</th><th>DATE</th><th>TIME</th><th>STATUS</th><th></th></tr></thead><tbody>{day.map(a=><tr key={a.id}><td><div className="person"><span className="avatar neutral">{a.name.split(' ').map((n:string)=>n[0]).slice(0,2).join('')}</span><div><span className="sf-client-name-membership"><b translate="no">{a.name}</b>{<MembershipBadge memberNumber={a.memberNumber} membershipName={a.membershipName} membershipStatus={a.membershipStatus} sessionsIncluded={a.membershipSessionsIncluded} sessionsUsed={a.membershipSessionsUsed} badge={a.membershipBadge}/>}</span><small translate="no">{a.email}</small></div></div></td><td>{a.services.join(' + ')}<small>{a.duration} min · {cash(a.price)}</small></td><td><span className={'dot '+config.staff.find((s:Any)=>s.id===a.staff)?.color}/>{config.staff.find((s:Any)=>s.id===a.staff)?.name}</td><td>{a.date}</td><td data-sort-value={a.start}>{timeLabel(a.start)}</td><td><span className={'status '+a.status.toLowerCase().replace(' ','-')}>{a.status}</span></td><td><div style={{display:'flex',gap:10,alignItems:'center',flexWrap:'wrap'}}><OwnerOnsitePayment appointment={a} config={config} onChanged={refresh}/><AttendanceActions appointment={a} busy={busy} onStatus={(a,s)=>void status(a,s)}/>{['Confirmed','Checked in'].includes(a.status)&&<button type="button" className="icon-btn" disabled={busy} aria-label={'Cancel '+a.name} onClick={()=>{if(confirm('Cancel this appointment? No payment or membership session will be refunded automatically.'))void status(a,'Cancelled');}}><X size={15}/></button>}</div></td></tr>)}</tbody></SortableTable>{day.length===0&&<div className="empty"><CalendarDays/><h3>A little space for something great.</h3><p>No appointments on this day.</p><button className="primary" onClick={()=>startBooking()}>Add appointment</button></div>}</div>}</section></>}
+{view==='Calendar'&&calendarMode==='day'?<OwnerDayCalendar config={config} appointments={scheduleBookings} sessions={sessionsOn(date,staffFilter==='all'?undefined:staffFilter)} date={date} staffFilter={staffFilter} serviceAccent={serviceAccent} sessionLeft={sessionLeft} onAppointment={openAppointmentDetail} onSession={openSessionRoster} onPlan={setCalendarAction}/>:<div className="table-wrap"><SortableTable><thead><tr><th>CLIENT</th><th>SERVICE</th><th>TEAM MEMBER</th><th>DATE</th><th>TIME</th><th>STATUS</th><th></th></tr></thead><tbody>{day.map(a=><tr key={a.id}><td><div className="person"><span className="avatar neutral">{a.name.split(' ').map((n:string)=>n[0]).slice(0,2).join('')}</span><div><span className="sf-client-name-membership"><b translate="no">{a.name}</b>{<MembershipBadge memberNumber={a.memberNumber} membershipName={a.membershipName} membershipStatus={a.membershipStatus} sessionsIncluded={a.membershipSessionsIncluded} sessionsUsed={a.membershipSessionsUsed} badge={a.membershipBadge}/>}</span><small translate="no">{a.email}</small></div></div></td><td>{a.services.join(' + ')}<small>{a.duration} min · {cash(a.price)}</small></td><td><span className={'dot '+config.staff.find((s:Any)=>s.id===a.staff)?.color}/>{config.staff.find((s:Any)=>s.id===a.staff)?.name}</td><td>{a.date}</td><td data-sort-value={a.start}>{timeLabel(a.start)}</td><td><span className={'status '+a.status.toLowerCase().replace(' ','-')}>{a.status}</span></td><td><div style={{display:'flex',gap:10,alignItems:'center',flexWrap:'wrap'}}><OwnerOnsitePayment appointment={a} config={config} onChanged={refresh}/><AttendanceActions appointment={a} busy={busy} onStatus={(a,s)=>void status(a,s)}/>{['Confirmed','Checked in'].includes(a.status)&&<button type="button" className="icon-btn" disabled={busy} aria-label={'Cancel '+a.name} onClick={()=>{if(confirm('Cancel this appointment? No payment or membership session will be refunded automatically.'))void status(a,'Cancelled');}}><X size={15}/></button>}</div></td></tr>)}</tbody></SortableTable>{day.length===0&&<div className="empty"><CalendarDays/><h3>A little space for something great.</h3><p>No appointments on this day.</p><button className="primary" onClick={()=>startBooking()}>Add appointment</button></div>}</div>}</section></>}
 {view==='History'&&<OwnerHistory/>}
 {view==='Clients'&&<OwnerClientDirectory waivers={<OwnerWaivers config={config} setConfig={setConfig} dirty={configDirty} saving={busy} onSave={saveItemSettings}/>} slug={businessSlug} onAttendance={status} onOpenPayments={()=>{setSettingsTab('payments');setView('Settings');}} onBook={()=>startBooking()}/>}
 {view==='Overview'&&<OwnerTermTracker services={config.services} compact/>}
@@ -601,13 +618,14 @@ return <div className="app-shell" data-business-slug={publicSlug||businessSlug} 
 {toast&&<div role="status" className="toast"><CheckCircle2 size={18}/>{toast}<button className="icon-btn" onClick={()=>setToast('')} aria-label="Dismiss"><X size={16}/></button></div>}
 {appointmentDetail&&<div className="sf-roster-overlay" onMouseDown={e=>{if(e.target===e.currentTarget)setAppointmentDetail(null);}}>
  <section id="sf-owner-appointment-dialog" tabIndex={-1} className="sf-roster-dialog" role="dialog" aria-modal="true" aria-labelledby="sf-appointment-detail-title">
- <header className="sf-roster-header"><div><span className="sf-roster-eyebrow"><CalendarDays size={15}/> PRIVATE BUSINESS APPOINTMENT</span><h2 id="sf-appointment-detail-title">{appointmentDetail.services?.join(' + ')||'Appointment'}</h2><p>{appointmentDetail.date} · {timeLabel(appointmentDetail.start)} · {config.staff.find((v:Any)=>v.id===appointmentDetail.staff)?.name||'Team member'}</p></div><button type="button" className="sf-roster-close" aria-label="Close appointment details" onClick={()=>setAppointmentDetail(null)}><X size={20}/></button></header>
+ <header className="sf-roster-header"><div><span className="sf-roster-eyebrow"><CalendarDays size={15}/> {appointmentDetail.bookingRequest?'PRIVATE BOOKING REQUEST':'PRIVATE BUSINESS APPOINTMENT'}</span><h2 id="sf-appointment-detail-title">{appointmentDetail.services?.join(' + ')||'Appointment'}</h2><p>{appointmentDetail.date} · {timeLabel(appointmentDetail.start)} · {config.staff.find((v:Any)=>v.id===appointmentDetail.staff)?.name||'Team member'}</p></div><button type="button" className="sf-roster-close" aria-label="Close appointment details" onClick={()=>setAppointmentDetail(null)}><X size={20}/></button></header>
  <div style={{padding:24,display:'grid',gap:16}}>
  <h3><span translate="no">{appointmentDetail.name}</span> <span className={'status '+String(appointmentDetail.status).toLowerCase().replace(' ','-')}>{appointmentDetail.status}</span></h3>
- <AttendanceActions key={appointmentDetail.id} appointment={appointmentDetail} busy={busy} onStatus={(a,s)=>void status(a,s)}/>
+ {!appointmentDetail.bookingRequest&&<AttendanceActions key={appointmentDetail.id} appointment={appointmentDetail} busy={busy} onStatus={(a,s)=>void status(a,s)}/>}
  {!appointmentDetail.clientProfileDeleted&&['Confirmed','Scheduled'].includes(appointmentDetail.status)&&<WhatsAppShare key={appointmentDetail.id} name={appointmentDetail.name} phone={appointmentDetail.phone} confirmation={config.name+' · Booking confirmation\n'+appointmentDetail.name+' · '+appointmentDetail.services.join(', ')+'\n'+appointmentDetail.date+' at '+timeLabel(appointmentDetail.start)+' Eastern time\nStatus: '+appointmentDetail.status}/>}
  {view==='Calendar'&&!appointmentDetail.clientProfileDeleted&&['Confirmed','Scheduled','Checked in','Checked-in','Completed','Attended','No-show'].includes(appointmentDetail.status)&&(appointmentDetail.date<rosterClock.date||(appointmentDetail.date===rosterClock.date&&Number(appointmentDetail.start)+Number(appointmentDetail.duration)<=rosterClock.minutes))&&<CalendarMembershipCredit key={appointmentDetail.id} visit={appointmentDetail} onSaved={async message=>{await refresh();setAppointmentDetail(null);setToast(message);}}/>}
- {view==='Calendar'&&<button type="button" className="outline" disabled={busy} onClick={()=>void deleteCalendarAppointment(appointmentDetail)}>Delete appointment</button>}
+ {view==='Calendar'&&<button type="button" className="outline" disabled={busy} onClick={()=>void deleteCalendarAppointment(appointmentDetail)}>{appointmentDetail.bookingRequest?'Delete booking request':'Delete appointment'}</button>}
+ {scheduleDeleteError&&<p className="alert" role="alert">{scheduleDeleteError}</p>}
  {appointmentDetail.memberNumber&&<p><strong>Member ID:</strong> <span translate="no">{appointmentDetail.memberNumber}</span></p>}
  {appointmentDetail.dateOfBirth&&<p><strong>Date of birth:</strong> {appointmentDetail.dateOfBirth}</p>}
  <p><strong>Booking reference:</strong> {appointmentDetail.id}</p>
@@ -617,7 +635,7 @@ return <div className="app-shell" data-business-slug={publicSlug||businessSlug} 
  <p><strong>Quoted price:</strong> {cash(appointmentDetail.price||0)}</p>
  <p><strong>Duration:</strong> {appointmentDetail.duration} minutes</p>
  {appointmentDetail.waiverFollowup&&<p role="status">{appointmentDetail.waiverFollowup.status==='signed'?'Waiver signed after booking.':'Waiver pending · Signing link requested by email.'}</p>}
- <OwnerOnsitePayment appointment={appointmentDetail} config={config} onChanged={async()=>{await refresh();setAppointmentDetail(null);}}/>{appointmentDetail.customAnswers&&Object.keys(appointmentDetail.customAnswers).length>0&&<div><h3>Booking questions</h3>{Object.entries(appointmentDetail.customAnswers).map(([question,answer])=><p key={question}><strong>{appointmentDetail.customFieldLabels?.[question]||config.bookingCustomFields?.find((field:Any)=>field.id===question)?.label||question}:</strong> {String(answer)}</p>)}</div>}
+ {!appointmentDetail.bookingRequest&&<OwnerOnsitePayment appointment={appointmentDetail} config={config} onChanged={async()=>{await refresh();setAppointmentDetail(null);}}/>}{appointmentDetail.customAnswers&&Object.keys(appointmentDetail.customAnswers).length>0&&<div><h3>Booking questions</h3>{Object.entries(appointmentDetail.customAnswers).map(([question,answer])=><p key={question}><strong>{appointmentDetail.customFieldLabels?.[question]||config.bookingCustomFields?.find((field:Any)=>field.id===question)?.label||question}:</strong> {String(answer)}</p>)}</div>}
  </div></section></div>}
   {rescheduling&&<div className="sf-roster-overlay" onMouseDown={e=>{if(e.target===e.currentTarget&&!rescheduleBusy)setRescheduling(null);}}><section id="sf-reschedule-dialog" className="sf-roster-dialog sf-session-reschedule-panel" role="dialog" aria-modal="true" aria-labelledby="sf-reschedule-title" tabIndex={-1}>
    <div className="sf-session-reschedule-heading">
@@ -698,10 +716,15 @@ return <div className="app-shell" data-business-slug={publicSlug||businessSlug} 
     <div><small>Available seats</small><b>{selectedSessionRoster.remaining}/{selectedSessionRoster.capacity}</b></div>
    </div>
    {selectedSessionRoster.clients.length?<div className="sf-roster-list" role="list">
-    {selectedSessionRoster.clients.map((client:Any,i:number)=><article className="sf-roster-client" role="listitem" key={client.bookingId||i}>
-     {appointments.find(a=>a.id===client.bookingId)&&<OwnerOnsitePayment appointment={appointments.find(a=>a.id===client.bookingId)} config={config} onChanged={refresh}/>}<AttendanceActions appointment={appointments.find(a=>a.id===client.bookingId)} busy={busy} onStatus={(a,s)=>void status(a,s)}/><div className="sf-roster-client-top"><div><strong>{i+1}. <span translate="no">{client.name}</span></strong><span className="sf-roster-status">{client.status}</span></div><small>Booking #{client.bookingId.slice(0,8)}</small></div><button type="button" className="outline" disabled={busy} style={{margin:'12px 0',minHeight:42}} onClick={()=>void removeRosterCustomer(client)}>Remove customer</button>
-     {view==='Calendar'&&<button type="button" className="outline" onClick={()=>{const booking=appointments.find(a=>a.id===client.bookingId);if(booking){setRosterSelection(null);setAppointmentDetail(booking);}}}>View appointment</button>}
-     {view==='Calendar'&&<button type="button" className="outline" disabled={busy} onClick={()=>{const booking=appointments.find(a=>a.id===client.bookingId);if(booking)void deleteCalendarAppointment(booking);}}>Delete this appointment</button>}
+    {selectedSessionRoster.clients.map((client:Any,i:number)=>{
+     const booking=scheduleById.get(client.bookingId);
+     const isAppointment=booking&&!booking.bookingRequest;
+     return <article className="sf-roster-client" role="listitem" key={client.bookingId||i}>
+     {isAppointment&&<><OwnerOnsitePayment appointment={booking} config={config} onChanged={refresh}/><AttendanceActions appointment={booking} busy={busy} onStatus={(a,s)=>void status(a,s)}/></>}
+     <div className="sf-roster-client-top"><div><strong>{i+1}. <span translate="no">{client.name}</span></strong><span className="sf-roster-status">{client.status}</span></div><small>Booking #{client.bookingId.slice(0,8)}</small></div>
+     {isAppointment&&!['Cancelled','Declined'].includes(client.status)&&<button type="button" className="outline" disabled={busy} style={{margin:'12px 0',minHeight:42}} onClick={()=>void removeRosterCustomer(client)}>Remove customer</button>}
+     {view==='Calendar'&&booking&&<button type="button" className="outline" onClick={()=>{setRosterSelection(null);openAppointmentDetail(booking);}}>{booking.bookingRequest?'View request':'View appointment'}</button>}
+     {view==='Calendar'&&booking&&<button type="button" className="outline" disabled={busy} onClick={()=>void deleteCalendarAppointment(booking)}>{booking.bookingRequest?'Delete booking request':'Delete this appointment'}</button>}
      <dl className="sf-roster-client-details">
       <div><dt>Email</dt><dd>{client.email?<a translate="no" href={'mailto:'+client.email}>{client.email}</a>:'Not provided'}</dd></div>
       <div><dt>Phone</dt><dd>{client.phone?<a translate="no" href={'tel:'+client.phone}>{client.phone}</a>:'Not provided'}</dd></div>
@@ -715,8 +738,9 @@ return <div className="app-shell" data-business-slug={publicSlug||businessSlug} 
        {typeof value==='boolean'?(value?'Yes':'No'):String(value||'—')}
       </p>)}
      </div>}
-    </article>)}
-   </div>:<p className="sf-roster-empty">No confirmed customers have signed up for this session yet. Available seats will appear on the customer booking calendar.</p>}
+    </article>;})}
+   </div>:<p className="sf-roster-empty">No bookings or requests for this session.</p>}
+   {scheduleDeleteError&&<p className="alert" role="alert">{scheduleDeleteError}</p>}
    <div className="sf-roster-actions">
     <button type="button" className="primary" onClick={()=>{setRosterSelection(null);setView('Clients');}}><Users size={16}/> Open client directory</button>
     {selectedRosterSession.archived?<button type="button" className="outline" disabled={busy} onClick={async()=>{

@@ -35,7 +35,7 @@ test('owner roster reads an occurrence after team transfer, preserving client de
  assert.equal(roster.remaining,9);
  assert.equal(roster.staff,'coach-b');
  assert.equal(roster.date,'2026-10-20');
- assert.deepEqual(roster.clients.map(c=>c.name),['Alex Rivera','No-Show Person']);
+ assert.deepEqual(roster.clients.map(c=>c.name),['Alex Rivera','Cancelled Person','No-Show Person']);
  assert.equal(roster.clients[0].email,'alex@example.com');
  assert.equal(roster.clients[0].phone,'+18135550001');
  assert.equal(roster.clients[0].customAnswers.playerLevel,'3');
@@ -55,16 +55,18 @@ test('the same recurring series on another day has separate enrollment, status, 
  assert.equal(roster.remaining,7);
  assert.deepEqual(roster.clients.map(c=>c.status).sort(),['Checked in','Completed','Confirmed']);
 });
-test('roster retains no-shows for correction without consuming seats and excludes canceled/demo/unrelated bookings',()=>{
+test('roster makes non-attending records visible without consuming seats and excludes demo and unrelated bookings',()=>{
  const session={id:'solo-group',date:'2026-10-30',staff:'coach-a',capacity:5};
  const other=[
   {...enrolled,id:'c',sessionId:'solo-group',date:'2026-10-30',status:'Cancelled'},
   {...enrolled,id:'n',sessionId:'solo-group',date:'2026-10-30',status:'No-show'},
+  {...enrolled,id:'d',sessionId:'solo-group',date:'2026-10-30',status:'Declined',bookingRequest:true},
+  {...enrolled,id:'p',sessionId:'solo-group',date:'2026-10-30',status:'Awaiting approval',bookingRequest:true},
   {...enrolled,id:'s',sessionId:'solo-group',date:'2026-10-30',sample:true},
   {...enrolled,id:'o',sessionId:'other-id',date:'2026-10-30'}
  ];
  const roster=sessionRosterForOwner(session,other);
- assert.deepEqual(roster.clients.map(c=>c.status),['No-show']);
+ assert.deepEqual(roster.clients.map(c=>c.status),['Cancelled','Declined','No-show','Awaiting approval']);
  assert.equal(roster.remaining,5);
  assert.throws(()=>sessionRosterForOwner(null,[]),/valid session/);
 });
@@ -73,7 +75,7 @@ test('owner calendar daily weekly monthly session click opens roster dialog; pub
   read('app/studio/owner-dashboard.tsx'),read('app/book/page.tsx'),
   read('app/globals.css'),read('lib/studio-handler.ts')]);
  assert.match(ui,/setRosterSelection\(\{id:session\.id,date:session\.date\}\)/);
- assert.match(ui,/sessionRosterForOwner\(selectedRosterSession,appointments\)/);
+ assert.match(ui,/sessionRosterForOwner\(selectedRosterSession,scheduleBookings\)/);
  assert.match(ui,/calendarMode!=='day'/);
  assert.match(ui,/calendarMode==='day'/);
  assert.match(ui,/onClick=\{\(\)=>openSessionRoster\(session\)\}/);
