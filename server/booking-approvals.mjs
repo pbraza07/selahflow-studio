@@ -85,8 +85,11 @@ export async function confirmBooking(options){
    if(!member||!current.every(s=>member.services.includes(s.id))||current.reduce((n,s)=>n+s.duration,0)!==duration||!data.membershipCovered&&Math.round(current.reduce((n,s)=>n+Number(s.price),0)*100)!==Math.round(Number(data.price)*100))throw conflict('Service details changed. Contact the business before paying.');
    if(date<clock.date||date===clock.date&&start<=clock.minutes||start<config.open*60||start+duration+Number(buffer||0)>config.close*60)throw conflict('This booking time is no longer available. Choose another appointment.');
   }
-  if(isBlocked(config,date,staff,start,duration+(Number(buffer)||0)))throw conflict('This date and time is blocked by the business. Choose another time.');
-  const session=selectedSession(config,date,staff,services,start);
+  const pastRosterId=ownerPast&&options.pastRosterId===data.sessionId?options.pastRosterId:null;
+  const session=selectedSession(config,date,staff,services,start,pastRosterId);
+  if(pastRosterId&&(!session||session.duration!==duration))throw conflict('This session changed or was removed. Reopen it from Schedule.');
+  // Today's availability settings do not change when the selected past occurrence took place.
+  if(!pastRosterId&&isBlocked(config,date,staff,start,duration+(Number(buffer)||0)))throw conflict('This date and time is blocked by the business. Choose another time.');
   const sessionId=data?.sessionId || null;
   let weeklyMember=null;
   if(data.membershipCovered===true){
@@ -116,7 +119,7 @@ export async function confirmBooking(options){
   if(taken.rows.some(x=>session?appointmentData(x).sessionId!==session.id:!sharesServiceTime(x,currentServices,start,duration)))
    throw conflict('The selected team member is no longer available. Choose another time.');
   if(session){
-   if(start+duration+bufferMinutes > config.close*60 || start < config.open*60)
+   if(!pastRosterId&&(start+duration+bufferMinutes > config.close*60 || start < config.open*60))
     throw conflict('This session no longer fits the business opening hours.');
    if(sessionRemaining(session,existing)<=0)
     throw conflict(SESSION_FULL_MESSAGE);
@@ -144,7 +147,7 @@ export async function confirmBooking(options){
    if(members.length!==1)throw conflict('No unique membership was found for this client ID. Choose the membership in Membership/Packages, or uncheck Use 1 membership session to record the visit without a deduction.');
    const allowed=session?session.membershipCreditAllowed!==false:currentServices.every(s=>s.membershipCreditAllowed!==false);
    if(!allowed)throw conflict('This service or session does not accept membership credits.');
-   membershipUsage=await applyPastMemberCredit(client,{owner,businessId:members[0].business_id,id:members[0].id,appointmentId:id,reason:data.pastSessionOverride.reason,attendance:'Checked in',deferWaiver:deferredWaiver});
+   membershipUsage=await applyPastMemberCredit(client,{owner,businessId:members[0].business_id,id:members[0].id,appointmentId:id,reason:data.pastSessionOverride.reason,attendance:'Checked in',deferWaiver:deferredWaiver,seriesId:session?.seriesId});
    const saved=(await client.query('SELECT data FROM appointments WHERE owner=$1 AND id=$2',[owner,id])).rows[0];
    Object.assign(data,appointmentData(saved));
   }

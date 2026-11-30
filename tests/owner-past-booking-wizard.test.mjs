@@ -74,3 +74,33 @@ test('owner past booking explains waiver follow-up and success does not claim co
  f.ctx.booked='saved';f.ctx.bookedWaiverPending=true;
  const html=renderToStaticMarkup(f.tree());assert.match(html,/Waiver pending/);assert.match(html,/waiver has not been signed yet/);
 });
+
+test('Schedule roster saves a client-only ID as a past visit and exposes credit errors inline',async()=>{
+ const start=source.indexOf('async function addRosterCustomer()');
+ const end=source.indexOf('async function removeRosterCustomer',start);
+ const js=ts.transpileModule(source.slice(start,end),{compilerOptions:{target:ts.ScriptTarget.ES2022}}).outputText;
+ const base={
+  selectedRosterSession:{id:'recurring-session__2020-01-03',date:'2020-01-03',staff:'coach',start:600},
+  selectedSessionRoster:{remaining:2},rosterService:{id:'training',duration:60,price:90},
+  rosterBookingKey:{current:'roster-attempt'},rosterIsPast:true,rosterCredit:{covered:false},rosterUseCredit:true,
+  rosterWeekly:false,rosterCoupon:'',rosterOverrideReason:'',rosterAnswers:{level:'Advanced'},
+  rosterClient:{memberNumber:'TD1001',dateOfBirth:'2013-01-02',name:'Taylor Doe',email:'parent@example.test',phone:''},
+  setRosterError:message=>{error=message;},resetRosterAdd:()=>{saved=true;},
+  refresh:async()=>{},setToast:()=>{}
+ };
+ let submitted,error,saved=false;
+ base.action=async (payload,onError)=>{submitted=payload;onError('No unreserved membership sessions remain.');};
+ const add=new Function('ctx','with(ctx){'+js+';return addRosterCustomer;}')(base);
+ await add();
+ assert.equal(submitted.applyPastMembership,false);assert.equal(submitted.memberNumber,'TD1001');
+ assert.equal(submitted.sessionId,base.selectedRosterSession.id);assert.equal(submitted.pastSessionOverride,true);
+ assert.ok(submitted.overrideReason.length>=5);
+ assert.equal(error,'No unreserved membership sessions remain.');assert.equal(saved,false);
+ assert.match(source,/rosterError&&<p [^>]*role="alert">/);
+ base.rosterCredit.covered=true;
+ await add();assert.equal(submitted.applyPastMembership,true);
+ base.rosterUseCredit=false;
+ base.action=async payload=>{submitted=payload;return {ok:true};};
+ await add();assert.equal(submitted.applyPastMembership,false);
+ assert.equal(submitted.key,'roster-attempt');assert.equal(saved,true);
+});

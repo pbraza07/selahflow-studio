@@ -35,7 +35,7 @@ export async function pastMemberVisits(db,{owner,businessId,id}){
 }
 /** Owner-only caller holds an open transaction. Override spends today's balance,
  * never rewrites activation dates or old monthly credit snapshots. */
-export async function applyPastMemberCredit(db,{owner,businessId,id,appointmentId,reason,attendance='Checked in',deferWaiver=false,linkUnassigned=false}){
+export async function applyPastMemberCredit(db,{owner,businessId,id,appointmentId,reason,attendance='Checked in',deferWaiver=false,linkUnassigned=false,seriesId=''}){
  reason=String(reason||'').trim();
  if(reason.length<5||reason.length>500)throw Error('Enter an override reason of 5–500 characters.');
  if(!['Checked in','No-show'].includes(attendance))throw Error('Choose attendance for this past visit.');
@@ -52,7 +52,7 @@ export async function applyPastMemberCredit(db,{owner,businessId,id,appointmentI
  if(prior){if(prior.membership_id!==id)throw Error('A different membership already paid for this visit.');return {ok:true,alreadyDeducted:true};}
  member=await refreshMemberPeriod(db,member);
  if(!member.initial_paid_at||!hasUsableMembership(member))throw Error('An active, paid membership with remaining sessions is required.');
- if(data.membershipCreditAllowed===false||!membershipAllows(member.credit_eligibility,{serviceIds:data.serviceIds||[],sessionId:data.sessionId}))throw Error('This membership does not cover the selected service or session.');
+ if(data.membershipCreditAllowed===false||!membershipAllows(member.credit_eligibility,{serviceIds:data.serviceIds||[],sessionId:data.sessionId,seriesId}))throw Error('This membership does not cover the selected service or session.');
  const payment=(await db.query("SELECT 1 FROM booking_payments WHERE business_id=$1 AND booking_id=$2 AND status IN ('pending','paid')",[businessId,appointmentId])).rows.length;
  const cash=(await db.query("SELECT 1 FROM events WHERE owner=$1 AND kind='cash_sale' AND data::jsonb->>'bookingId'=$2",[owner,appointmentId])).rows.length;
  if(payment||cash||data.paymentStatus==='paid'||data.paymentIntentId)throw Error('Resolve this booking’s existing payment or open checkout before applying membership credits.');
