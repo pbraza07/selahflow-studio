@@ -6,7 +6,7 @@ type Any=any;
 type Props={config:Any;appointments:Any[];sessions:Any[];date:string;staffFilter:string;serviceAccent:(name:string)=>string|undefined;sessionLeft:(session:Any)=>number;onAppointment:(appointment:Any)=>void;onSession:(session:Any)=>void;onPlan:(selection:{date:string;staff?:string;start?:number})=>void};
 
 export default function OwnerDayCalendar({config,appointments,sessions,date,staffFilter,serviceAccent,sessionLeft,onAppointment,onSession,onPlan}:Props){
- const booked=appointments.filter(a=>a.date===date&&a.status!=='Cancelled'&&(staffFilter==='all'||a.staff===staffFilter));
+ const booked=appointments.filter(a=>a.date===date&&(staffFilter==='all'||a.staff===staffFilter));
  const published=sessions.filter(s=>s.date===date&&(staffFilter==='all'||s.staff===staffFilter));
  const team=(config.staff||[]).filter((s:Any)=>staffFilter==='all'||s.id===staffFilter).slice();
  // Retain historical bookings even if their team member is no longer in settings.
@@ -25,7 +25,7 @@ export default function OwnerDayCalendar({config,appointments,sessions,date,staf
  const range=calendarTimeRange(config.open,config.close,columns.flatMap((c:Any)=>c.layout));
  const hours=Array.from({length:(range.end-range.start)/60},(_,i)=>range.start+i*60);
  const height=(range.end-range.start)*CALENDAR_PIXELS_PER_MINUTE+CALENDAR_MIN_EVENT_HEIGHT;
- return <><p className="sf-calendar-layout-help">{booked.length} booked appointment{booked.length===1?'':'s'} · Clients appear inside their bookable session. Select a client for details or the session heading for its full roster. Scroll within a session to see every client. Separate overlapping appointments appear side by side.</p>
+ return <><p className="sf-calendar-layout-help">{booked.length} booking record{booked.length===1?'':'s'} · Clients appear inside their bookable session. Select a client for details or the session heading for its full roster. Scroll within a session to see every client. Separate overlapping appointments appear side by side.</p>
  <div className="calendar-scroll sf-owner-day-scroll" tabIndex={0} role="region" aria-label="Daily schedule with all overlapping bookings">
   <div className="calendar-grid sf-owner-day-grid" style={{gridTemplateColumns:'65px '+columns.map((c:Any)=>`minmax(${c.width}px, 1fr)`).join(' ')}}>
    <div className="cal-head">Time</div>{columns.map(({staff}:Any)=><div className="cal-head" key={staff.id}><span className={'avatar '+staff.color}>{staff.initials}</span><b translate="no">{staff.name}</b></div>)}

@@ -39,14 +39,14 @@ test('touching bookings reuse columns but short visible cards cannot obscure the
  assert.deepEqual(layout.calendarTimeRange(9,18,[{start:420,duration:90},{start:1170,duration:90}]),{start:420,end:1260});
  assert.deepEqual(layout.calendarTimeRange(0,24,[]),{start:0,end:1440});
 });
-test('actual calendar keeps each published-session attendee, filters canceled/other-day bookings and opens the selected detail',async()=>{
+test('actual calendar keeps cancelled and declined records visible and opens the selected detail',async()=>{
  const Calendar=await component();
  const appointments=Array.from({length:6},(_,i)=>({id:String(i),date:'2026-11-10',start:1080,duration:60,staff:'coach',name:'Client '+i,services:['Private session'],status:'Confirmed',sessionId:'published'}));
- const props={config:{open:9,close:18,staff:[{id:'coach',name:'Coach',color:'blue',initials:'C'}],services:[{id:'private',name:'Private session',duration:60}]},appointments:[...appointments,{...appointments[0],id:'cancelled',status:'Cancelled'},{...appointments[0],id:'tomorrow',date:'2026-11-11'},{...appointments[0],id:'former',staff:'removed',name:'Former staff client'}],sessions:[{id:'published',date:'2026-11-10',start:1080,staff:'coach',service:'private',capacity:6}],date:'2026-11-10',staffFilter:'all',serviceAccent:()=>undefined,sessionLeft:()=>0,onAppointment(){},onSession(){},onPlan(){}};
+ const props={config:{open:9,close:18,staff:[{id:'coach',name:'Coach',color:'blue',initials:'C'}],services:[{id:'private',name:'Private session',duration:60}]},appointments:[...appointments,{...appointments[0],id:'cancelled',status:'Cancelled'},{...appointments[0],id:'declined',status:'Declined',bookingRequest:true},{...appointments[0],id:'tomorrow',date:'2026-11-11'},{...appointments[0],id:'former',staff:'removed',name:'Former staff client'}],sessions:[{id:'published',date:'2026-11-10',start:1080,staff:'coach',service:'private',capacity:6}],date:'2026-11-10',staffFilter:'all',serviceAccent:()=>undefined,sessionLeft:()=>0,onAppointment(){},onSession(){},onPlan(){}};
  const html=renderToStaticMarkup(React.createElement(Calendar,props));
- assert.equal((html.match(/data-calendar-event="booking-/g)||[]).length,7);
+ assert.equal((html.match(/data-calendar-event="booking-/g)||[]).length,9);
  assert.equal((html.match(/data-calendar-event="session-/g)||[]).length,1);
- assert.match(html,/Former team member/);assert.doesNotMatch(html,/booking-cancelled|booking-tomorrow/);
+ assert.match(html,/Former team member/);assert.match(html,/booking-cancelled/);assert.match(html,/booking-declined/);assert.doesNotMatch(html,/booking-tomorrow/);
  const filtered=renderToStaticMarkup(React.createElement(Calendar,{...props,staffFilter:'coach'}));
  assert.doesNotMatch(filtered,/Former staff client/);
  const dom=new JSDOM('<div id="root"></div>',{url:'https://example.test'});
@@ -57,9 +57,10 @@ test('actual calendar keeps each published-session attendee, filters canceled/ot
  try{
   await perform(()=>root.render(React.createElement(Calendar,{...props,onAppointment:a=>selected=a.id,onSession:s=>selected=s.id})));
   assert.equal(document.querySelectorAll('.cal-column > [data-calendar-event^="booking-"]').length,1,'Only the unmatched former-staff appointment stays outside');
-  assert.equal(document.querySelectorAll('[data-calendar-session="session-published"] [data-calendar-event^="booking-"]').length,6);
+  assert.equal(document.querySelectorAll('[data-calendar-session="session-published"] [data-calendar-event^="booking-"]').length,8);
   assert.equal(document.querySelectorAll('button button').length,0,'Client buttons must not be nested inside a roster button');
   for(let i=0;i<6;i++){await perform(()=>document.querySelector(`[data-calendar-event="booking-${i}"]`).click());assert.equal(selected,String(i),'Client click must not bubble into the roster action');}
+  await perform(()=>document.querySelector('[data-calendar-event="booking-declined"]').click());assert.equal(selected,'declined');
   await perform(()=>document.querySelector('[data-calendar-event="session-published"]').click());assert.equal(selected,'published');
  }finally{await perform(()=>root.unmount());Object.assign(globalThis,old);dom.window.close();}
 });

@@ -1,3 +1,4 @@
+import {deleteScheduleBooking,listScheduleRequests} from '../server/schedule-bookings.mjs';
 import {memberSessionStatus} from '../server/member-session-status.mjs';
 import {pastSessionOverride} from '../server/past-session-override.mjs';
 import {stopRemovedTeamWorkspaces} from '../server/team-workspace-billing.mjs';
@@ -55,18 +56,19 @@ export async function ownerGet(req:Request){
   const {owner,config}=await context(req);
   // Independent owner metadata is fetched alongside the roster and activity,
   // not serially after those queries finish. Response shape remains unchanged.
-  const [a,e,roster,membershipPayments,businessDetails]=await Promise.all([
+  const [a,e,roster,membershipPayments,businessDetails,scheduleRequests]=await Promise.all([
    db().prepare('SELECT * FROM appointments WHERE owner=? ORDER BY date,start').bind(owner).all(),
    db().prepare("SELECT * FROM events WHERE owner=? AND kind<>'membership_payment' ORDER BY created DESC").bind(owner).all(),
    loadOwnerMemberRoster(getPool(),owner),
    loadMembershipReportPayments(getPool(),owner),
-   getPool().query("SELECT name,description,city,region,business_model,industry FROM businesses WHERE owner_id=$1 AND status='active'",[owner])
+   getPool().query("SELECT name,description,city,region,business_model,industry FROM businesses WHERE owner_id=$1 AND status='active'",[owner]),
+   listScheduleRequests(getPool(),owner,config)
   ]);
   const visits=a.results.map((r:any)=>({...r,...JSON.parse(r.data)}));
   const activityEvents=e.results.map((r:any)=>({...r,...JSON.parse(r.data)}));
   const paidBookingFallback=await reconcileStripeBookingReceipts(getPool(),owner,activityEvents);
   return reply({
-   canReviewWaivers:await canReviewWaivers(getPool(),req),config:{...config,city:businessDetails.rows[0]?.city??config.city,region:businessDetails.rows[0]?.region??config.region,servicesDescription:businessDetails.rows[0]?.description||'',industry:businessDetails.rows[0]?.industry,business_model:businessDetails.rows[0]?.business_model??config.business_model},reportBusinessName:businessDetails.rows[0]?.name,appointments:decorateOwnerAppointments(visits,roster),
+   canReviewWaivers:await canReviewWaivers(getPool(),req),config:{...config,city:businessDetails.rows[0]?.city??config.city,region:businessDetails.rows[0]?.region??config.region,servicesDescription:businessDetails.rows[0]?.description||'',industry:businessDetails.rows[0]?.industry,business_model:businessDetails.rows[0]?.business_model??config.business_model},reportBusinessName:businessDetails.rows[0]?.name,appointments:decorateOwnerAppointments(visits,roster),scheduleRequests,
    events:await visibleReportPayments(getPool(),owner,[...reportSaleEvents([...activityEvents,...paidBookingFallback],config.services),...membershipPayments])
   });
  }catch(e){
@@ -509,20 +511,9 @@ if(b.action==='deleteAppointments'){
  if(isPublic||isTeam)return reply({error:'Owner access required.'},403);
  const ids=Array.isArray(b.ids)?b.ids:[];
  if(b.all||ids.length!==1||typeof ids[0]!=='string'||!ids[0]||ids[0].length>=120)return reply({error:'Select one calendar appointment to delete.'},400);
- const {getPool}=await import('../server/database.mjs');
- const client=await getPool().connect();
  try{
-  await client.query('BEGIN');
-  await client.query('SELECT pg_advisory_xact_lock(hashtext($1))',[owner+':schedule']);
-  const existing=await client.query('SELECT id FROM appointments WHERE owner=$1 AND id=$2 FOR UPDATE',[owner,ids[0]]);
-  if(!existing.rows.length)throw Error('Appointment no longer exists. Refresh the calendar.');
-  if((await client.query("SELECT 1 FROM booking_payments p JOIN businesses b ON b.id=p.business_id WHERE b.owner_id=$1 AND p.booking_id=ANY($2::text[]) AND p.status='pending' AND p.terminal_payment_intent_id IS NOT NULL",[owner,ids])).rows.length)throw Error('Check or cancel onsite card collection before deleting this appointment.');
-  await client.query('DELETE FROM slots WHERE owner=$1 AND appointment=ANY($2::text[])',[owner,ids]);
-  await client.query('DELETE FROM booking_requests WHERE owner_id=$1 AND appointment_id=ANY($2::text[])',[owner,ids]);
-  const removed=await client.query('DELETE FROM appointments WHERE owner=$1 AND id=ANY($2::text[]) RETURNING id',[owner,ids]);
-  await client.query('COMMIT');
-  return reply({ok:true,deleted:removed.rowCount});
- }catch(error){await client.query('ROLLBACK');return reply({error:(error as Error).message},409);}finally{client.release();}
+  return reply(await deleteScheduleBooking(getPool(),{owner,id:ids[0],bookingRequest:b.bookingRequest===true}));
+ }catch(error){return reply({error:(error as Error).message},409);}
 }
 if(b.action==='status'){
  if(b.nextPeriod===true)throw Error('Refresh the schedule. Use the player card to carry an unused credit forward.');

@@ -4,14 +4,14 @@
  * A recurring instance is identified by stable occurrence id and date so
  * rescheduling to a new coach never drops its original attendees.
  */
-const activeStatuses=new Set(['Confirmed','Checked in','Completed','Pending','No-show']);
+import {activeAppointment} from './session-scheduling.mjs';
 export function sessionRosterForOwner(session,appointments){
  if(!session||typeof session.id!=='string'||typeof session.date!=='string')
   throw Error('Choose a valid session.');
- const clients=(Array.isArray(appointments)?appointments:[])
-  .filter(a=>a&&a.sessionId===session.id&&a.date===session.date&&!a.sample&&
-   activeStatuses.has(a.status))
-  .map(a=>({
+ const entries=(Array.isArray(appointments)?appointments:[])
+  .filter(a=>a&&a.sessionId===session.id&&a.date===session.date&&!a.sample);
+ const booked=entries.filter(a=>!a.bookingRequest&&a.status!=='Declined'&&activeAppointment(a)).length;
+ const clients=entries.map(a=>({
    bookingId:String(a.id||''),name:String(a.name||a.customerName||'Customer'),
    email:String(a.email||a.customerEmail||''),
    phone:String(a.phone||a.customerPhone||''),
@@ -26,7 +26,7 @@ export function sessionRosterForOwner(session,appointments){
   }))
   .sort((a,b)=>a.name.localeCompare(b.name)||a.bookingId.localeCompare(b.bookingId));
  return {id:session.id,date:session.date,staff:session.staff,
-  capacity:session.capacity,booked:clients.filter(c=>c.status!=='No-show').length,
-  remaining:session.manuallyFull===true?0:Math.max(0,Number(session.capacity||0)-clients.filter(c=>c.status!=='No-show').length),
+  capacity:session.capacity,booked,
+  remaining:session.manuallyFull===true?0:Math.max(0,Number(session.capacity||0)-booked),
   manuallyFull:session.manuallyFull===true,clients};
 }
