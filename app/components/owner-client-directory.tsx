@@ -8,7 +8,7 @@ import {distinctImportedFields} from '../../server/current-profile-questions.mjs
 import ExcelDownload from './excel-download';
 import ExpandableDetailsGroup from './expandable-details-group';
 import OwnerHistory from './owner-history';
-import OwnerBookingStatus from './owner-booking-status';
+import OwnerBookingStatus,{type DeleteOwnerBooking} from './owner-booking-status';
 import SortableTable from './sortable-table';
 import {useCallback,useEffect,useMemo,useRef,useState} from 'react';
 import {ArrowLeft,CalendarDays,CheckCircle2,ChevronRight,Download,Upload,RefreshCw,Search,Users,UserPlus,Pencil,Trash2,RotateCcw,ArchiveRestore} from 'lucide-react';
@@ -23,7 +23,7 @@ type Answer={id:string;label:string;value:string|boolean;type?:string};
 type MembershipDetails={registeredAt?:string|null;paidThrough?:string|null;lastPaidAt?:string|null;interval?:string;priceCents?:number;sessionsIncluded?:number;sessionsUsed?:number};
 type FormField={id:string;label:string;type:string;options?:string[]};
 type ClientCoupon={code:string;discountAmountUSD:number;duration?:string};
-export type Visit={sample?:boolean;paymentEmailStatus?:string;paymentEmailAt?:string;coupon?:ClientCoupon|null;
+export type Visit={sample?:boolean;bookingRequest?:boolean;paymentEmailStatus?:string;paymentEmailAt?:string;coupon?:ClientCoupon|null;
  paymentTracking?:string;bookingTimeline?:{status:string;at:string|null}[];id:string;date:string;time:number;duration:number;serviceNames:string[];serviceTypes:string[];
  staff:string;status:string;attended:boolean;sessionType:string;quotedPrice:number;
  answers?:Answer[];originalAnswers?:Answer[];customerName?:string;customerEmail?:string;customerPhone?:string;customerMemberNumber?:string;dateOfBirth?:string;firstName?:string;lastName?:string;
@@ -64,7 +64,7 @@ function ClientAttendance({client,onSave}:{client:Client;onSave:SaveAttendance})
  </details>;
 }
 
-export default function OwnerClientDirectory({onBook,slug,onOpenPayments,onAttendance,waivers}:{waivers?:React.ReactNode;slug:string;onOpenPayments:()=>void;onBook:()=>void;onAttendance:SaveAttendance}){
+export default function OwnerClientDirectory({onBook,slug,onOpenPayments,onAttendance,onDeleteBooking,waivers}:{waivers?:React.ReactNode;slug:string;onOpenPayments:()=>void;onBook:()=>void;onAttendance:SaveAttendance;onDeleteBooking:DeleteOwnerBooking}){
  const [assignment,setAssignment]=useState<{name:string;email:string;phone:string;memberNumber?:string}|null>(null);
  const importInput=useRef<HTMLInputElement>(null);
  const [importing,setImporting]=useState(false),[importMessage,setImportMessage]=useState('');
@@ -208,7 +208,11 @@ export default function OwnerClientDirectory({onBook,slug,onOpenPayments,onAtten
   {importMessage&&<p role="status" className="notice">{importMessage}</p>}
   {busy&&<p role="status" className="muted">Loading client attendance and services…</p>}
   <div className="sf-client-directory-tools"><button type="button" className="outline" onClick={()=>setDirectoryView(directoryView==='clients'?'bookings':'clients')}>{directoryView==='clients'?'View all appointments':'Back to clients'}</button></div>
-  {directoryView==='bookings'?<OwnerBookingStatus bookings={bookingRows}/>:selected?<>
+  {directoryView==='bookings'?<OwnerBookingStatus bookings={bookingRows} onDelete={async(booking,onError)=>{
+   const deleted=await onDeleteBooking(booking,onError);
+   if(deleted)await reload(true);
+   return deleted;
+  }}/>:selected?<>
    <div className="sf-client-detail-nav">
     <button type="button" className="outline" onClick={()=>{setSelectedId(null);setAttendedOnly(false);}}><ArrowLeft size={17}/> Back to clients</button>
     <div className="sf-client-management-buttons">

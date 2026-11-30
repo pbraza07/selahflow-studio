@@ -1,3 +1,9 @@
+# v1.3.254 release handoff — Delete bookings from Clients
+
+Release source: v1.3.254
+
+Clients → View all appointments now offers deletion for individual appointments and booking requests. The action uses the same confirmation and payment safeguards as Schedule. The Clients list refreshes after deletion.
+
 # v1.3.253 release handoff — Delete Schedule bookings in any status
 
 Release source: v1.3.253
