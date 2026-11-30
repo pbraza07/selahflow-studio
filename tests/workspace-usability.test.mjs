@@ -26,3 +26,10 @@ test('visual text editor keeps the editable component stable across field select
  assert.ok(source.includes('onBlur={e=>onCommit(id,e.currentTarget.textContent?.trim()'));
  assert.ok(!source.includes('const Edit='));
 });
+
+test('Clients protects unsaved waiver settings and appears in waiver searches',()=>{
+ const saved={services:[{id:'lesson',requiresWaiver:false}]};
+ assert.equal(hasUnsavedWorkspaceChanges('Clients',{services:[{id:'lesson',requiresWaiver:true}]},JSON.stringify(saved)),true);
+ assert.equal(hasUnsavedWorkspaceChanges('Clients',saved,JSON.stringify(saved)),false);
+ assert.ok(filteredWorkspaceGroups('waivers').some(group=>group.items.includes('Clients')));
+});
