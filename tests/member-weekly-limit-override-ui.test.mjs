@@ -1,3 +1,4 @@
+import * as processingFee from '../server/processing-fee.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
@@ -9,6 +10,7 @@ const React=await import('react'),{act}=React,require=createRequire(import.meta.
 const source=ts.transpileModule(readFileSync(new URL('../app/components/owner-memberships.tsx',import.meta.url),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,jsx:ts.JsxEmit.ReactJSX,esModuleInterop:true}}).outputText;
 const exported={};
 new Function('require','exports',source)(id=>{
+ if(id==='../../server/processing-fee.mjs')return processingFee;
  if(id==='../../server/registration-questions.mjs')return {customRegistrationFields:()=>[]};
  if(id==='./sortable-table')return {__esModule:true,default:({children})=>React.createElement('table',null,children)};
  if(id==='./membership-modal')return {__esModule:true,default:({children})=>React.createElement('section',null,children)};
