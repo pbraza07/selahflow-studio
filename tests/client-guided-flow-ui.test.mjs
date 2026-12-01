@@ -22,14 +22,14 @@ function load(file){
 }
 const root=fileURLToPath(new URL('../',import.meta.url));
 const Booking=load(resolve(root,'app/book/page.tsx')).default,Membership=load(resolve(root,'app/membership/[slug]/page.tsx')).default;
-async function fixture(kind,{available=true,defer=false}={}){
+async function fixture(kind,{available=true,defer=false,processingFeeBps=0}={}){
  const dom=new JSDOM('<div id="app"></div>',{url:'https://example.test/'+(kind==='booking'?'book':'membership')+'/example',pretendToBeVisual:true});
  const names=['window','document','navigator','Event','fetch','IS_REACT_ACT_ENVIRONMENT'],old=Object.fromEntries(names.map(k=>[k,Object.getOwnPropertyDescriptor(globalThis,k)]));
  for(const [k,v]of Object.entries({window:dom.window,document:dom.window.document,navigator:dom.window.navigator,Event:dom.window.Event,IS_REACT_ACT_ENVIRONMENT:true}))Object.defineProperty(globalThis,k,{value:v,configurable:true,writable:true});
  Object.defineProperty(document,'visibilityState',{value:'visible',configurable:true});
  const scrolled=[];dom.window.HTMLElement.prototype.scrollIntoView=function(options){scrolled.push({element:this,options});};window.matchMedia=()=>({matches:true});
  const state={available,defer,release:null,fail:false,writeError:false,holdWrite:false,releaseWrite:null},calls=[];
- const config={slug:'example',name:'Example',open:8,close:18,policy:'Terms',services:[{id:'a',name:'Training',price:20,duration:30,paymentOptions:{online:true,onsite:true}},{id:'b',name:'Coaching',price:20,duration:30,paymentOptions:{online:true,onsite:true}}],staff:[{id:'coach',name:'Coach',role:'Trainer',services:['a','b'],bookingVisible:true}],theme:'sage'};
+ const config={slug:'example',name:'Example',open:8,close:18,policy:'Terms',processingFeeBps,services:[{id:'a',name:'Training',price:90,duration:30,paymentOptions:{online:true,onsite:true}},{id:'b',name:'Coaching',price:60,duration:30,paymentOptions:{online:true,onsite:true}}],staff:[{id:'coach',name:'Coach',role:'Trainer',services:['a','b'],bookingVisible:true}],theme:'sage'};
  globalThis.fetch=async(url,options={})=>{
   const body=options.body?JSON.parse(options.body):{};calls.push({url,body});
   if(!options.method)return Response.json(kind==='booking'?{config}:{slug:'example',name:'Example',plans:[{id:'p',name:'Ten sessions',priceCents:10000,interval:'month',billingType:'package',usageSummary:'10 sessions',groupId:null}],groups:[],canPay:true,registrationConfig:{}});
@@ -66,6 +66,8 @@ test('offer selection advances to details, focuses the step and preserves entere
 test('replacing a selected service stays on Services; choosing an available time advances and Back restores selection',async()=>{
  const f=await fixture('booking');try{
   await f.click('Training');await f.click('Coaching');assert.equal(document.querySelectorAll('.booking-service[aria-pressed=true]').length,1);
+  assert.equal(document.querySelector('.sf-client-next-actions > div > b').textContent,'$60.00');
+  assert.doesNotMatch(document.querySelector('.sf-client-next-actions').textContent,/processing fee/);
   await f.click('Continue to available times');await f.change(document.querySelector('select'),'coach');
   assert.equal(document.activeElement.getAttribute('aria-label'),'Choose an available time');
   const slot=document.querySelector('.slot-grid button');assert.ok(slot);await act(async()=>slot.click());
@@ -73,6 +75,21 @@ test('replacing a selected service stays on Services; choosing an available time
   assert.ok(document.querySelector('#public-confirm'));await f.click('Back');assert.equal(document.activeElement.getAttribute('aria-label'),'Booking step 2 of 3');
   await f.click('Edit services');assert.equal(document.activeElement.getAttribute('aria-label'),'Booking step 1 of 3');
   assert.equal(document.querySelectorAll('.booking-service[aria-pressed=true]').length,1);assert.equal(f.calls.some(c=>c.body.action==='book'),false);
+ }finally{await f.cleanup();}
+});
+test('service cards keep base prices and only the service selection footer adds the processing fee',async()=>{
+ const f=await fixture('booking',{processingFeeBps:290});try{
+  const footer=()=>document.querySelector('.sf-client-next-actions');
+  assert.doesNotMatch(footer().textContent,/processing fee/);
+  await f.click('Training');
+  assert.equal(footer().querySelector('b').textContent,'$92.61');
+  assert.match(footer().textContent,/\$90\.00 \+ \$2\.61 processing fee/);
+  await f.click('Coaching');
+  assert.deepEqual([...document.querySelectorAll('.booking-service > b')].map(price=>price.textContent),['$90.00','$60.00']);
+  assert.equal(footer().querySelector('b').textContent,'$61.74');
+  assert.match(footer().textContent,/\$60\.00 \+ \$1\.74 processing fee/);
+  await f.click('Continue to available times');
+  assert.doesNotMatch(footer().textContent,/processing fee/);
  }finally{await f.cleanup();}
 });
 test('scheduled session waits for availability, then advances without making a booking',async()=>{
