@@ -24,8 +24,12 @@ test('owner-scoped Stripe card setup, default update, removal, and failed invoic
   const invoice={id:'in_overdue',customer:'cus_customer',status:'open',attempted:true,amount_remaining:15000,collection_method:'charge_automatically',currency:'usd',parent:{subscription_details:{subscription:'sub_membership'}}};
   const card=(id,last4,customer='cus_customer')=>({id,type:'card',customer,card:{brand:'visa',last4,exp_month:6,exp_year:2030,fingerprint:'private'}});
   const cards=[card('pm_first','4242'),card('pm_second','4444'),card('pm_foreign','1111','cus_other')];
-  let session,intent,emails=0,retries=0;
+  let session,intent,emails=0,retries=0,capability='restricted';
   const api=async(path,{method,account,params}={})=>{
+   if(path.startsWith('core/accounts/')){
+    assert.equal(account,undefined);
+    return {id:'acct_connected',configuration:{merchant:{capabilities:{card_payments:{status:capability}}}}};
+   }
    assert.equal(account,'acct_connected');
    if(path==='subscriptions/sub_membership'){
     if(method!=='GET')subscription.default_payment_method=params.default_payment_method;
@@ -86,6 +90,8 @@ test('owner-scoped Stripe card setup, default update, removal, and failed invoic
   assert.equal((await call('view')).cards.length,1);
   await assert.rejects(call('retry',{invoiceId:'in_overdue',amountDue:1}),/outstanding invoice changed/i);
   assert.equal(retries,0);
+  await assert.rejects(call('retry',{invoiceId:'in_overdue',amountDue:15000}),/verify card payments/);
+  capability='active';
   assert.deepEqual(await call('retry',{invoiceId:'in_overdue',amountDue:15000}),{ok:true,paid:true});
   await assert.rejects(call('retry',{invoiceId:'in_overdue',amountDue:15000}),/No failed membership invoice/);
   assert.equal(retries,1);

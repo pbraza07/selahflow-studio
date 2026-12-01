@@ -155,6 +155,11 @@ export async function manageMembershipBilling(pool,{owner,id,action,method,origi
   if(action==='retry'){
    if(!canRetry||!signableStatuses.has(sub.status)||!validRef(currentDefault,'pm'))throw Error('No failed membership invoice with a saved payment method is ready to retry.');
    if(invoice.id!==invoiceId||invoice.amount_remaining!==amountDue)throw Error('The outstanding invoice changed. Refresh billing before retrying.');
+   const accountId=member.stripe_account_id;
+   const account=await api('core/accounts/'+accountId+'?include%5B0%5D=configuration.merchant',
+    {method:'GET',namespace:'v2',apiVersion:version});
+   if(account.id!==accountId||account.configuration?.merchant?.capabilities?.card_payments?.status!=='active')
+    throw Error('Stripe must verify card payments for this business before retrying the invoice.');
    const paid=await stripe('invoices/'+invoice.id+'/pay',{idempotencyKey:'membership-retry-'+invoice.id+'-'+operationId,params:{payment_method:currentDefault,off_session:true}});
    return {ok:true,paid:paid.status==='paid'};
   }
