@@ -1,3 +1,4 @@
+import {processingFeeQuote,processingFeeRate} from '../../../../server/processing-fee.mjs';
 import {membershipUsageSummary} from '../../../../server/membership-weekly.mjs';
 import {quoteCoupon} from '../../../../server/business-coupons.mjs';
 import {membershipEligibilitySummary} from '../../../../server/membership-eligibility.mjs';
@@ -22,7 +23,7 @@ export async function GET(req:Request){
   const groups=(await pool.query('SELECT g.id,g.name,g.badge FROM membership_groups g WHERE g.business_id=$1 AND EXISTS(SELECT 1 FROM membership_plans p WHERE p.business_id=g.business_id AND p.group_id=g.id AND p.active=true AND p.hidden_from_clients=false) ORDER BY g.display_order,g.created_at,g.id',[b.id])).rows;
   let config:any={};try{config=JSON.parse(b.settings_data||'{}')}catch{}
   const theme=config.theme||null;
-  return Response.json({slug:b.slug,name:b.name,plans:plans.map((p:any)=>{const {credit_eligibility,...plan}=p;return {...plan,usageSummary:membershipUsageSummary(p.weeklySessions,p.sessionsIncluded,p.billingType,p.packageValidDays),creditSummary:membershipEligibilitySummary(credit_eligibility,config)};}),groups,brandPrimary:b.brand_primary,brandBackground:b.brand_background,theme,registrationConfig:publicRegistrationSettings(config),
+  return Response.json({slug:b.slug,name:b.name,processingFeeBps:processingFeeRate(config),plans:plans.map((p:any)=>{const {credit_eligibility,...plan}=p;return {...plan,usageSummary:membershipUsageSummary(p.weeklySessions,p.sessionsIncluded,p.billingType,p.packageValidDays),creditSummary:membershipEligibilitySummary(credit_eligibility,config)};}),groups,brandPrimary:b.brand_primary,brandBackground:b.brand_background,theme,registrationConfig:publicRegistrationSettings(config),
    acceptsRequests:true,canPay:paymentConfigured()&&b.charges_enabled===true&&b.onboarding_complete===true},{headers:noStore});
  }catch{return Response.json({error:'Membership enrollment unavailable.'},{status:503,headers:noStore});}
 }
@@ -52,7 +53,7 @@ export async function POST(req:Request){
    if(!plan)throw Error('Choose an available membership package.');
    if(body.termsAccepted!==true)throw Error('Please accept the membership request terms.');
    const config=typeof business.data==='string'?JSON.parse(business.data):business.data||{};
-   const details={...membershipRequestDetails(config,body),quotedPriceCents:Number(plan.price_cents),quotedPlanName:plan.name};
+   const details={...membershipRequestDetails(config,body),quotedPriceCents:processingFeeQuote(Number(plan.price_cents),processingFeeRate(config)).totalCents,quotedPlanName:plan.name};
    if(!/^[a-f0-9-]{36}$/i.test(body.requestId||''))throw Error('Invalid request identifier. Refresh and try again.');
    const registered=await registerMembershipWithoutApproval(pool,{businessId:business.id,ownerId:business.owner_id,planId:plan.id,requestId:body.requestId,details,publicRegistration:true});
    return Response.json(registered,{headers:noStore});

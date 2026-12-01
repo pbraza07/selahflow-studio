@@ -107,3 +107,21 @@ test('owner product API requires authentication, origin and tenant scope, and su
  globalThis.__productOwner='other';assert.equal((await post({action:'archive',id})).status,400);globalThis.__productOwner='owner';globalThis.__productActor='platform-admin';const denied=await post({action:'saveShop',accepted:true,businessTaxLiability:true,address:f.address});assert.match((await denied.json()).error,/signed-in business owner/);
  const response=await route.GET(new Request(origin+'/api/studio/products'));assert.equal(response.status,200);assert.match(response.headers.get('cache-control'),/no-store/);assert.equal((await response.json()).products.length,1);
 });
+
+
+test('Stripe, cash and Zelle use the same product processing fee and taxable total',async t=>{
+ const f=await fixture(t);await f.setup();const p=await f.add();
+ await f.db.query('INSERT INTO settings(owner,data) VALUES($1,$2) ON CONFLICT(owner) DO UPDATE SET data=excluded.data',[f.business.owner_id,JSON.stringify({processingFeeEnabled:true,processingFeeBps:290})]);
+ for(const paymentMethod of ['stripe','cash','zelle']){
+  const order=await f.tx(()=>quoteProductOrder(f.db,f.business,{key:randomUUID(),cart:[{id:p.id,qty:3}],name:'Fee Test',email:'fee@example.test',paymentMethod,address:f.address},f.api));
+  assert.deepEqual([order.subtotalCents,order.processingFeeCents,order.taxCents,order.totalCents],[6000,174,432,6606]);
+  if(paymentMethod==='stripe'){
+   const key=(await f.db.query('SELECT request_key FROM product_orders WHERE id=$1',[order.id])).rows[0].request_key;
+   const submitted=await f.tx(()=>submitProductOrder(f.db,f.business,{key,expectedTotal:6606},'https://example.test',f.api));
+   assert.match(submitted.checkoutUrl,/checkout.stripe.com/);
+   const checkout=f.calls.find(call=>call.path==='checkout/sessions');
+   assert.equal(checkout.params['line_items[1][price_data][unit_amount]'],174);
+  }
+
+ }
+});

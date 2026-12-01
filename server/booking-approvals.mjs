@@ -1,3 +1,4 @@
+import {bookingFee,processingFeeRate} from './processing-fee.mjs';
 import {debitAppointmentMembershipSession} from './appointment-membership-usage.mjs';
 import {randomUUID as sessionLedgerId} from 'node:crypto';
 import {applyPastMemberCredit,sessionHasEnded} from './past-session-override.mjs';
@@ -70,11 +71,13 @@ export async function confirmBooking(options){
    if(current.some((s,i)=>Number(s.price)!==Number(services[i].price)||Number(s.duration)!==Number(services[i].duration)))throw conflict('Service details changed. Refresh your booking.');
    const business=(await client.query('SELECT id FROM businesses WHERE owner_id=$1',[owner])).rows[0];
    if(!business)throw conflict('Business not found.');
-   Object.assign(data,await bookingDiscount(client,{businessId:business.id,services:current,code:options.couponCode,membershipCovered:data.membershipCovered}));
+   const discount=bookingFee(await bookingDiscount(client,{businessId:business.id,services:current,code:options.couponCode,membershipCovered:data.membershipCovered}),processingFeeRate(config));
+   if((discount.processingFee?.feeCents||0)!==(options.expectedFeeCents??0))throw conflict('The processing fee changed. Refresh and review the new total.');
+   Object.assign(data,discount);
   }
-  if(options.ownerNotificationOrigin&&options.couponCode&&!pendingId){
+  if(!options.submissionOrigin&&!pendingId&&(options.ownerNotificationOrigin&&options.couponCode||processingFeeRate(config))){
    const business=(await client.query('SELECT id FROM businesses WHERE owner_id=$1',[owner])).rows[0];
-   Object.assign(data,await bookingDiscount(client,{businessId:business.id,services,code:options.couponCode,membershipCovered:data.membershipCovered}));
+   Object.assign(data,bookingFee(await bookingDiscount(client,{businessId:business.id,services,code:options.couponCode,membershipCovered:data.membershipCovered}),processingFeeRate(config)));
   }
   if(options.autoConfirmRequest){
    const saved=options.autoConfirmRequest;

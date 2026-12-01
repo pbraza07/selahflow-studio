@@ -1,3 +1,4 @@
+import {allocateProcessingFee,processingFeeRate} from './processing-fee.mjs';
 import {randomUUID} from 'node:crypto';
 import {commissionEmail,commissionPhone} from './commission-contact-evidence.mjs';
 import {issueMemberId} from './member-id-policy.mjs';
@@ -29,7 +30,8 @@ export async function productClient(db,business,input){
  await ensureMemberBookingIdentity(db,{businessId:business.id,ownerId:business.owner_id,firstName:words[0],lastName:words.slice(1).join(' '),email,phone,dateOfBirth:'',memberNumber,registrationIdentity,source:'Product checkout'});
  return {memberNumber,name,email};
 }
-export function publicProductOrder(order){return {id:order.id,status:order.status,submitted:!!order.submitted_at,lines:order.lines,subtotalCents:order.subtotal_cents,taxCents:order.tax_cents,totalCents:order.total_cents,paymentMethod:order.payment_method,checkoutUrl:order.status==='pending'?order.checkout_url:null};}
+const productFee=lines=>lines.reduce((n,line)=>n+(line.processingFeeCents||0),0);
+export function publicProductOrder(order){return {id:order.id,status:order.status,submitted:!!order.submitted_at,lines:order.lines,subtotalCents:order.subtotal_cents-productFee(order.lines),processingFeeCents:productFee(order.lines),taxCents:order.tax_cents,totalCents:order.total_cents,paymentMethod:order.payment_method,checkoutUrl:order.status==='pending'?order.checkout_url:null};}
 export async function quoteProductOrder(db,business,input,api=productStripeApi){
  if(!productUuid(input.key)||!['stripe','cash','zelle'].includes(input.paymentMethod))throw Error('Choose a payment method and retry checkout.');
  await db.query('SELECT pg_advisory_xact_lock(hashtext($1))',[business.id+':product-request:'+input.key]);
@@ -37,7 +39,10 @@ export async function quoteProductOrder(db,business,input,api=productStripeApi){
  if(prior)return publicProductOrder(prior);
  const cart=productCart(input.cart),products=(await db.query('SELECT id,name,price_cents,tax_code FROM business_products WHERE business_id=$1 AND archived=false AND id=ANY($2::uuid[])',[business.id,cart.map(l=>l.id)])).rows;
  if(products.length!==cart.length)throw Error('A product is no longer available. Review your cart.');
- const lines=cart.map(l=>{const p=products.find(p=>p.id===l.id);return {...l,name:p.name,priceCents:p.price_cents,taxCode:p.tax_code};});
+ const setting=(await db.query('SELECT data FROM settings WHERE owner=$1',[business.owner_id])).rows[0]?.data;
+ const rate=processingFeeRate(typeof setting==='string'?JSON.parse(setting):setting);
+ const baseLines=cart.map(l=>{const p=products.find(p=>p.id===l.id);return {...l,name:p.name,priceCents:p.price_cents,taxCode:p.tax_code};});
+ const lines=rate?allocateProcessingFee(baseLines,rate,line=>line.priceCents*line.qty):baseLines;
  if(lines.reduce((n,l)=>n+l.qty*l.priceCents,0)>10000000)throw Error('The maximum product order is $100,000.');
  const customer=await productClient(db,business,input),address=productAddress(input.address);
  const {calculation,account,shop,subtotal}=await productTaxQuote(db,business,lines,address,api);
@@ -65,13 +70,14 @@ export async function submitProductOrder(db,business,input,origin,api=productStr
   await db.query("INSERT INTO events(id,owner,created,kind,data) VALUES($1,$2,$3,'product_order',$4) ON CONFLICT(id) DO NOTHING",[order.id,business.owner_id,new Date().toISOString(),JSON.stringify({name:order.customer_name,email:order.customer_email,memberNumber:order.member_number,orderId:order.id,total:order.total_cents/100,payment:order.payment_method,lines:order.lines})]);
   return {...publicProductOrder(order),submitted:true};
  }
- const claim=await reserveCommission(db,{businessId:business.id,kind:'product',memberNumber:order.member_number,sourceId:order.id,account:order.stripe_account_id,grossCents:order.total_cents,eligibleCents:order.subtotal_cents},api);
+ const claim=await reserveCommission(db,{businessId:business.id,kind:'product',memberNumber:order.member_number,sourceId:order.id,account:order.stripe_account_id,grossCents:order.total_cents,eligibleCents:order.subtotal_cents-productFee(order.lines)},api);
  const params={mode:'payment',client_reference_id:order.id,customer_email:order.customer_email||undefined,'automatic_tax[enabled]':true,'automatic_tax[liability][type]':'self','metadata[selahflow_product_order]':order.id,'metadata[selahflow_business_id]':business.id,'metadata[commission_claim_id]':claim?.id,'payment_intent_data[application_fee_amount]':claim?.fee_cents,'payment_intent_data[metadata][selahflow_product_order]':order.id,success_url:origin+'/shop/'+business.slug+'?payment=returned',cancel_url:origin+'/shop/'+business.slug+'?payment=canceled',expires_at:Math.floor(Date.now()/1000)+1800};
  // Persist tax location on Stripe Products; Checkout uses its native Tax integration.
  params.expires_at=Math.floor(new Date(order.created_at).getTime()/1000)+3600;
  params.integration_identifier='selahflow_products_'+order.id.replaceAll('-','').slice(0,8).replace(/[0-9a-f]/g,c=>String.fromCharCode(97+parseInt(c,16)));
- for(let i=0;i<order.lines.length;i++){
-  const l=order.lines[i],product=await api('products',{account:order.stripe_account_id,idempotencyKey:'product-order-'+order.id+'-'+i,params:{name:l.name,'tax_details[tax_code]':l.taxCode,'tax_details[performance_location]':order.pickup_location_id}});
+ const checkoutLines=order.lines.flatMap(line=>line.processingFeeCents?[line,{...line,name:'Processing fee · '+line.name,priceCents:line.processingFeeCents,qty:1}]:[line]);
+ for(let i=0;i<checkoutLines.length;i++){
+  const l=checkoutLines[i],product=await api('products',{account:order.stripe_account_id,idempotencyKey:'product-order-'+order.id+'-'+i,params:{name:l.name,'tax_details[tax_code]':l.taxCode,'tax_details[performance_location]':order.pickup_location_id}});
   const prefix='line_items['+i+']';Object.assign(params,{[prefix+'[price_data][currency]']:'usd',[prefix+'[price_data][unit_amount]']:l.priceCents,[prefix+'[price_data][tax_behavior]']:'exclusive',[prefix+'[price_data][product]']:product.id,[prefix+'[quantity]']:l.qty});
  }
  const session=await api('checkout/sessions',{account:order.stripe_account_id,idempotencyKey:'product-checkout-'+order.id,params});assertTestPayment(session);
@@ -82,7 +88,7 @@ export async function submitProductOrder(db,business,input,origin,api=productStr
 }
 async function recordProductPayment(db,business,order){
  await db.query("UPDATE product_orders SET status='paid',paid_at=COALESCE(paid_at,now()),updated_at=now() WHERE id=$1 AND business_id=$2",[order.id,business.id]);
- const event={productOrderId:order.id,name:order.customer_name,email:order.customer_email,memberNumber:order.member_number,lines:order.lines.map(l=>({id:l.id,name:l.name,type:'product',qty:l.qty,price:l.priceCents/100})),total:order.total_cents/100,tax:order.tax_cents/100,payment:order.payment_method==='stripe'?'Stripe':order.payment_method==='zelle'?'Zelle':'Cash',providerReference:order.stripe_payment_intent_id||undefined};
+ const event={productOrderId:order.id,name:order.customer_name,email:order.customer_email,memberNumber:order.member_number,lines:order.lines.map(l=>({id:l.id,name:l.name,type:'product',qty:l.qty,price:l.priceCents/100})),total:order.total_cents/100,tax:order.tax_cents/100,processingFeeCents:productFee(order.lines),payment:order.payment_method==='stripe'?'Stripe':order.payment_method==='zelle'?'Zelle':'Cash',providerReference:order.stripe_payment_intent_id||undefined};
  await db.query("INSERT INTO events(id,owner,created,kind,data) VALUES($1,$2,$3,'cash_sale',$4) ON CONFLICT(id) DO NOTHING",[order.id+'-payment',business.owner_id,new Date().toISOString(),JSON.stringify(event)]);
 }
 export async function confirmProductCash(db,business,input,api=productStripeApi){
@@ -94,7 +100,7 @@ export async function confirmProductCash(db,business,input,api=productStripeApi)
  if(await readyMerchant(db,business.id,api)!==order.stripe_account_id)throw Error('The business payment account changed. Review this order before recording receipt.');
  if(!order.tax_expires_at||new Date(order.tax_expires_at)<=new Date())throw Error('Tax quote expired. Cancel this unpaid order and ask the client to review a new checkout.');
  const account=order.stripe_account_id,calculation={id:order.tax_calculation_id};
- const claim=await accrueCashCommission(db,{businessId:business.id,kind:'product',memberNumber:order.member_number,sourceId:order.id,grossCents:order.total_cents,eligibleCents:order.subtotal_cents},api);
+ const claim=await accrueCashCommission(db,{businessId:business.id,kind:'product',memberNumber:order.member_number,sourceId:order.id,grossCents:order.total_cents,eligibleCents:order.subtotal_cents-productFee(order.lines)},api);
  const transaction=await api('tax/transactions/create_from_calculation',{account,idempotencyKey:'product-tax-paid-'+order.id,params:{calculation:calculation.id,reference:order.id}});
  if(!/^tax_[a-zA-Z0-9]+$/.test(transaction.id||''))throw Error('Tax transaction could not be verified.');
  await db.query('UPDATE product_orders SET tax_calculation_id=$1,tax_transaction_id=$2,commission_id=$3 WHERE id=$4 AND business_id=$5',[calculation.id,transaction.id,claim?.id||null,order.id,business.id]);

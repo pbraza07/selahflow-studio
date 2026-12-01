@@ -1,10 +1,11 @@
+import {bookingCommissionBase,processingFeeQuote} from './processing-fee.mjs';
 import {accrueCashCommission} from './cash-commission-billing.mjs';
 import {assertClientAppointment} from './team-portal.mjs';
 import {bookingServicePaymentOptions} from './service-payment-options.mjs';
 import {assertBookingWaiver} from './participation-waivers.mjs';
 const read=v=>typeof v==='string'?JSON.parse(v):v||{};
 /** Record received cash atomically; linking is explicit and never inferred from a client name. */
-export async function recordCashSale(pool,{owner,eventId,bookingId,memberNumber=/** @type {string|null} */ (null),lines=[],taxRate=0,onsiteConfirmed=false,teamAccountId=null,paymentMethod='Cash',ownerManualReceipt=false,expectedPrice=undefined}){
+export async function recordCashSale(pool,{owner,eventId,bookingId,memberNumber=/** @type {string|null} */ (null),lines=[],taxRate=0,onsiteConfirmed=false,teamAccountId=null,paymentMethod='Cash',ownerManualReceipt=false,expectedPrice=undefined,feeRate=0,expectedTotalCents=undefined}){
  const db=await pool.connect();
  try{
   await db.query('BEGIN');
@@ -22,16 +23,16 @@ export async function recordCashSale(pool,{owner,eventId,bookingId,memberNumber=
    await assertBookingWaiver(db,{owner,config,serviceIds:d.serviceIds||[],memberNumber:d.memberNumber});
    const ids=d.serviceIds||[],names=d.services||[];
    lines=Array.isArray(d.paymentLines)&&d.paymentLines.length?d.paymentLines:ids.length===1||names.length===1?[{id:ids[0]||'',name:names[0]||'Appointment',price:Number(d.price),qty:1,type:'service'}]:null;
-   if(ownerManualReceipt){
+   if(ownerManualReceipt&&!teamAccountId){
     if(typeof expectedPrice!=='number'||expectedPrice!==Number(d.price))throw Error('The booking amount changed. Refresh the client card.');
-    if(lines?.length===1&&lines[0].qty===1)lines=[{...lines[0],price:Number(d.price)}];
+    if(!d.processingFee&&lines?.length===1&&lines[0].qty===1)lines=[{...lines[0],price:Number(d.price)}];
    }
    if(!lines)throw Error('This appointment needs itemized payment lines. Record its exact services from Sales.');
    taxRate=0;
   }
   if(lines.some(l=>l.type!=='service'))throw Error('Use the product shop for product purchases, then confirm cash or Zelle receipt in Service catalog → Products.');
-  const total=lines.reduce((n,l)=>n+Math.round(Number(l.price)*100)*l.qty,0);
-  if(!Number.isSafeInteger(total)||total<0)throw Error('Invalid sale total.');
+  const subtotal=lines.reduce((n,l)=>n+Math.round(Number(l.price)*100)*l.qty,0);
+  if(!Number.isSafeInteger(subtotal)||subtotal<0)throw Error('Invalid sale total.');
   let cashClient=null;
   if(!bookingId&&lines.some(l=>l.type==='service')){
    const business=(await db.query("SELECT b.id,p.booking_enabled,p.accepted_at FROM businesses b LEFT JOIN business_commission_policies p ON p.business_id=b.id WHERE b.owner_id=$1 AND b.status='active'",[owner])).rows[0];
@@ -41,7 +42,7 @@ export async function recordCashSale(pool,{owner,eventId,bookingId,memberNumber=
     cashClient={...profile,business_id:business.id};
    }
    if(business?.booking_enabled&&business.accepted_at&&!cashClient)throw Error('Enter the client ID for this cash service sale so first-purchase eligibility can be checked. Link a booking when this payment settles an existing appointment.');
-   if(cashClient)await accrueCashCommission(db,{businessId:cashClient.business_id,kind:'booking',memberNumber:cashClient.member_number,sourceId:eventId,grossCents:lines.filter(l=>l.type==='service').reduce((n,l)=>n+Math.round(Number(l.price)*100)*l.qty,0)});
+   if(cashClient)await accrueCashCommission(db,{businessId:cashClient.business_id,kind:'booking',memberNumber:cashClient.member_number,sourceId:eventId,grossCents:processingFeeQuote(subtotal,feeRate).totalCents,eligibleCents:subtotal});
   }
   let booking;
   if(bookingId){
@@ -67,9 +68,12 @@ export async function recordCashSale(pool,{owner,eventId,bookingId,memberNumber=
    }
    if(!data.memberNumber&&(await db.query('SELECT 1 FROM business_commission_policies WHERE business_id=$1 AND booking_enabled=true AND accepted_at IS NOT NULL',[booking.business_id])).rows.length)throw Error('Enter this booking client ID from the client directory before recording cash so first-purchase eligibility can be verified.');
    booking.data=data;
-   await accrueCashCommission(db,{businessId:booking.business_id,kind:'booking',memberNumber:data.memberNumber,sourceId:booking.id,grossCents:expected});
+   await accrueCashCommission(db,{businessId:booking.business_id,kind:'booking',memberNumber:data.memberNumber,sourceId:booking.id,grossCents:expected,eligibleCents:bookingCommissionBase(lines)});
   }
-  const data={lines,total:total/100,tax:total/100*taxRate/100,payment:paymentMethod+' recorded manually',confirmedBy:teamAccountId||owner,confirmedRole:teamAccountId?'team':'owner',...(booking?{bookingId:booking.id,client:booking.data.name||''}:cashClient?{memberNumber:cashClient.member_number,client:cashClient.name}:{})};
+  const fee=bookingId?(booking?.data?.processingFee||processingFeeQuote(subtotal,0)):processingFeeQuote(subtotal,feeRate);
+  const taxCents=Math.round(fee.totalCents*taxRate/100);
+  if(expectedTotalCents!==undefined&&expectedTotalCents!==fee.totalCents+taxCents)throw Error('The sale total changed. Review the updated subtotal, fee and tax.');
+  const data={lines,total:fee.totalCents/100,tax:taxCents/100,...(fee.feeCents?{processingFee:fee}:{}),payment:paymentMethod+' recorded manually',confirmedBy:teamAccountId||owner,confirmedRole:teamAccountId?'team':'owner',...(booking?{bookingId:booking.id,client:booking.data.name||''}:cashClient?{memberNumber:cashClient.member_number,client:cashClient.name}:{})};
   const saved=await db.query("INSERT INTO events(id,owner,created,kind,data) VALUES($1,$2,$3,'cash_sale',$4) ON CONFLICT DO NOTHING RETURNING id",[eventId,owner,new Date().toISOString(),JSON.stringify(data)]);
   if(!saved.rows.length)throw Error('This sale reference was already recorded. Refresh before recording another sale.');
   if(booking){

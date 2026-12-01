@@ -1,3 +1,4 @@
+import {bookingCommissionBase} from './processing-fee.mjs';
 import {bookingServicePaymentOptions} from './service-payment-options.mjs';
 import {weeklyMonthCredits} from './membership-weekly.mjs';
 import {reserveCommission,attachCommissionSession,settleCommission} from './first-customer-commissions.mjs';
@@ -95,12 +96,13 @@ async function bookingCheckout(pool,{slug,bookingId,token,origin},api,onsiteOwne
    if(lines.reduce((sum,line)=>sum+Math.round(Number(line.price)*100)*line.qty,0)!==cents)throw Error('Booking payment details need review by the business.');
    record=(await db.query('INSERT INTO booking_payments(booking_id,business_id,stripe_account_id,amount_cents,lines) VALUES($1,$2,$3,$4,$5::jsonb) RETURNING *',[actualId,business.id,account,cents,JSON.stringify(lines)])).rows[0];
   }else if(record.amount_cents!==cents)throw Error('The booking price changed. Contact the business before paying.');
-  const eligible=Math.min(record.amount_cents,record.lines.filter(line=>line.type==='service').reduce((n,line)=>n+Math.round(Number(line.price)*100)*line.qty,0));
+  const eligible=Math.min(record.amount_cents,bookingCommissionBase(record.lines));
   const commission=await reserveCommission(db,{businessId:business.id,kind:'booking',memberNumber:data.memberNumber,sourceId:actualId,account,grossCents:cents,eligibleCents:eligible},api);
   const session=await api('checkout/sessions',{account,idempotencyKey:'booking-'+actualId+'-'+(record.stripe_checkout_session_id||record.terminal_payment_intent_id||'initial'),params:{
    mode:'payment',...(onsiteOwner?{'managed_payments[enabled]':false}:{}),...(commission?{'payment_intent_data[application_fee_amount]':commission.fee_cents,'metadata[commission_claim_id]':commission.id}:{}),'allowed_payment_method_types[0]':'card',client_reference_id:actualId,customer_email:data.email||undefined,
    'line_items[0][quantity]':'1','line_items[0][price_data][currency]':'usd',
-   'line_items[0][price_data][unit_amount]':String(record.amount_cents),
+   'line_items[0][price_data][unit_amount]':String(record.amount_cents-(data.processingFee?.feeCents||0)),
+   ...(data.processingFee?.feeCents?{'line_items[1][quantity]':1,'line_items[1][price_data][currency]':'usd','line_items[1][price_data][unit_amount]':data.processingFee.feeCents,'line_items[1][price_data][product_data][name]':'Processing fee'}:{}),
    'line_items[0][price_data][product_data][description]':data.coupon?'Includes coupon '+data.coupon.code+' · discount $'+(data.coupon.discountCents/100).toFixed(2):undefined,
    'line_items[0][price_data][product_data][name]':business.name+' · '+(data.services||['Appointment']).join(' + ').slice(0,150),
    'metadata[booking_id]':actualId,'metadata[selahflow_business_id]':business.id,

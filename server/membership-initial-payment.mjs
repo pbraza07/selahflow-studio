@@ -41,7 +41,7 @@ export async function completeInitialMembershipCheckout(db,{businessId,account,s
    customer:session.customer,default_payment_method:pi.payment_method,
    application_fee_percent:0,billing_cycle_anchor:Math.floor(boundary.getTime()/1000),proration_behavior:'none',
    'items[0][price_data][currency]':'usd','items[0][price_data][product]':member.stripe_renewal_product_id,
-   'items[0][price_data][unit_amount]':String(member.price_cents),'items[0][price_data][recurring][interval]':unit,'items[0][price_data][recurring][interval_count]':count,
+   'items[0][price_data][unit_amount]':String(member.stripe_renewal_coupon_id?member.price_cents:member.renewal_invoice_cents??member.price_cents),'items[0][price_data][recurring][interval]':unit,'items[0][price_data][recurring][interval_count]':count,
    ...(member.stripe_renewal_coupon_id?{'discounts[0][coupon]':member.stripe_renewal_coupon_id}:{}),
    'metadata[membership_id]':member.id,'metadata[selahflow_business_id]':businessId,'metadata[selahflow_initial_checkout]':session.id
   }});

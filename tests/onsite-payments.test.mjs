@@ -203,10 +203,13 @@ code=code.replace(/import \{ startOwnerOnsiteCheckout \}[^\n]+;/,"const startOwn
 
 test('client card Zelle receipt checks the quoted amount and settles an appointment only once',async t=>{
  const {pool,bookingId,query}=await fixture(t);
- const request={owner:'u1',eventId:randomUUID(),bookingId,expectedPrice:100,paymentMethod:'Zelle',ownerManualReceipt:true,onsiteConfirmed:true};
+ await query(`UPDATE appointments SET data=(data::jsonb||'{"price":102.9,"processingFee":{"subtotalCents":10000,"feeCents":290,"totalCents":10290}}'::jsonb||jsonb_build_object('paymentLines',jsonb_set(data::jsonb->'paymentLines','{0}',(data::jsonb->'paymentLines'->0)||'{"price":102.9,"processingFeeCents":290}'::jsonb)))::text WHERE id=$1`,[bookingId]);
+ const request={owner:'u1',eventId:randomUUID(),bookingId,expectedPrice:102.9,paymentMethod:'Zelle',ownerManualReceipt:true,onsiteConfirmed:true};
  await assert.rejects(recordCashSale(pool,{...request,expectedPrice:90}),/amount changed/);
  await recordCashSale(pool,request);
  const saved=(await query("SELECT data::jsonb->>'paymentProvider' AS provider FROM appointments WHERE id=$1",[bookingId])).rows[0];
  assert.equal(saved.provider,'zelle');
+ const receipt=(await query("SELECT data::jsonb AS data FROM events WHERE id=$1",[request.eventId])).rows[0].data;
+ assert.equal(receipt.total,102.9);assert.equal(receipt.processingFee.feeCents,290);
  await assert.rejects(recordCashSale(pool,{...request,eventId:randomUUID()}),/already paid/);
 });
