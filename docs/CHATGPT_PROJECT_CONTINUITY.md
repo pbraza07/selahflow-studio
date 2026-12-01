@@ -1,6 +1,10 @@
-# v1.3.257 — Processing fee in the booking selection summary
+# v1.3.257 release handoff — Processing fee in the booking selection summary
+
+Release source: v1.3.257
 
 Public booking service cards show base prices. The selection summary beside Continue to available times shows the selected service price plus any processing fee and the resulting total.
+
+Verified LIVE in production on December 1, 2026 via PR #217, application commit cf20aa6e16ae2e0e8e3cbfe00a7fd5cf3e7dde3e, and Render deploy dep-dc7klq4ipgvc738dgm90. Live Arcila Training selection confirmed $90.00 plus $2.61 and $60.00 plus $1.74 beside Continue to available times. TypeScript, production build, and focused booking and fee tests passed. The full suite still has pre-existing failures.
 
 # v1.3.256 release handoff — All-method processing fee
 

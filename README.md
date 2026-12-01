@@ -1,4 +1,6 @@
-# v1.3.257 — Processing fee in the booking selection summary
+# v1.3.257 release handoff — Processing fee in the booking selection summary
+
+Release source: v1.3.257
 
 Public booking service cards show base prices. The selection summary beside Continue to available times shows the selected service price plus any processing fee and the resulting total.
 
