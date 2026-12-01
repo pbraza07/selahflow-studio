@@ -1,6 +1,7 @@
 'use client';
 import PlayerWeeklyOverride from './player-weekly-override';
 import CreditCarryover from './credit-carryover';
+import ClientMembershipBilling from './client-membership-billing';
 import OwnerMemberships from './owner-memberships';
 import ClientCardPayments,{type CardPayments} from './client-card-payments';
 import AttendanceActions from './attendance-actions';
@@ -29,7 +30,7 @@ export type Visit={sample?:boolean;bookingRequest?:boolean;paymentEmailStatus?:s
  answers?:Answer[];originalAnswers?:Answer[];customerName?:string;customerEmail?:string;customerPhone?:string;customerMemberNumber?:string;dateOfBirth?:string;firstName?:string;lastName?:string;
  originalSubmission?:{customerName:string;customerEmail:string;customerPhone:string;customAnswers?:Record<string,string|boolean>}|null;submittedAt?:string|null;policyAccepted?:boolean;policyAcceptedAt?:string|null;
 };
-type Client={currentQuestions?:Answer[];cardPayments?:CardPayments;balances?:{id:string;name:string;status:string;used:number;left:number;total:number;recurring:boolean;weeklySessions?:number|null;weeklyOverride?:boolean;carryCreditCount?:number;carryCredit?:boolean;periodEnd?:string;nextDate:string|null;nextTotal:number|null}[];enrollmentIds?:string[];paymentEmails?:number;membershipCoupons?:(ClientCoupon&{membershipId:string;planName:string})[];idUsesSequence?:boolean;
+type Client={currentQuestions?:Answer[];cardPayments?:CardPayments;balances?:{id:string;name:string;status:string;used:number;left:number;total:number;recurring:boolean;stripeBilling?:boolean;billingAmount?:number;billingInterval?:string;billingIntervalCount?:number;weeklySessions?:number|null;weeklyOverride?:boolean;carryCreditCount?:number;carryCredit?:boolean;periodEnd?:string;nextDate:string|null;nextTotal:number|null}[];enrollmentIds?:string[];paymentEmails?:number;membershipCoupons?:(ClientCoupon&{membershipId:string;planName:string})[];idUsesSequence?:boolean;
  membershipBadge?:MembershipBadgeDesign|null;memberNumber?:string;membershipName?:string;membershipStatus?:string;membershipAnswers?:Answer[];membershipDetails?:MembershipDetails;membershipRegistration?:{name:string;firstName:string;lastName:string;email:string;phone:string;dateOfBirth:string;memberNumber:string};dateOfBirth?:string;
  id:string;firstName?:string;lastName?:string;editToken?:string;previousMemberNumbers?:string[];profileUpdatedAt?:string;name:string;email:string;phone:string;bookedSessions:number;attendedSessions:number;
  attendanceDays:string[];serviceTypes:string[];serviceNames:string[];latestDate:string;history:Visit[];notes?:string;importColumns?:Record<string,string|boolean>;registrationAnswers?:Record<string,string|boolean>;registrationFieldLabels?:Record<string,string>;managed?:boolean;firstBooking?:Visit|null;latestBookingAnswers?:Answer[];
@@ -284,6 +285,10 @@ export default function OwnerClientDirectory({onBook,slug,onOpenPayments,onAtten
      {selected.attendanceDays.length?<div className="sf-client-day-tags">{selected.attendanceDays.map(day=><time dateTime={day} key={day}>{humanDate(day)}</time>)}</div>:<p>Attendance is recorded when an appointment is marked <strong>Checked in</strong> or <strong>Completed</strong>.</p>}
     </div>
    </article>
+   {profileTab==='Membership'&&selected.balances?.filter(plan=>plan.stripeBilling).map(plan=><section className="sf-client-card-balance" key={plan.id}>
+    <header><strong translate="no">{plan.name}</strong><span>{plan.left} / {plan.total} sessions remaining</span></header>
+    <ClientMembershipBilling id={plan.id} amount={plan.billingAmount||0} interval={plan.billingInterval||''} intervalCount={plan.billingIntervalCount||1}/>
+   </section>)}
    {profileTab==='Membership'&&(!!selected.enrollmentIds?.length||assignment)&&<OwnerMemberships prefill={assignment} key={selected.id} slug={slug} onOpenPayments={onOpenPayments} enrollmentIds={selected.enrollmentIds||[]}/>}
    {profileTab==='Membership'&&!selected.membershipName&&<p className="notice">No membership package is recorded for this client.</p>}
    {profileTab==='History'&&(selected.memberNumber||selected.email?<OwnerHistory key={selected.id} memberNumber={selected.memberNumber||''} clientEmail={selected.email} clientName={selected.name} compact/>:<p className="notice">This client has no stable membership ID or email for linking history. Use the business History tab to search retained records.</p>)}
@@ -342,6 +347,7 @@ export default function OwnerClientDirectory({onBook,slug,onOpenPayments,onAtten
     {c.balances?.map(plan=><section className="sf-client-card-balance" key={plan.id} aria-label={plan.name+' session balance'}>
      <header><strong translate="no">{plan.name}</strong><span>{plan.status.replaceAll('_',' ')}</span></header>
      <dl>{[['Used',plan.used],['Left',plan.left],[plan.recurring?'Period total':'Package total',plan.total]].map(([label,count])=><div key={label}><dt>{label}</dt><dd>{count}</dd></div>)}</dl>
+     {plan.stripeBilling&&<ClientMembershipBilling id={plan.id} amount={plan.billingAmount||0} interval={plan.billingInterval||''} intervalCount={plan.billingIntervalCount||1}/>}
      {plan.nextDate&&<small>Next period · {humanDate(plan.nextDate)} · {plan.nextTotal} sessions on renewal</small>}
      {((plan.recurring&&!!plan.weeklySessions)||plan.weeklyOverride)&&<PlayerWeeklyOverride id={plan.id} checked={!!plan.weeklyOverride} onSaved={async enabled=>{
       setClients(current=>current.map(client=>client.id===c.id?{...client,balances:client.balances?.map(balance=>balance.id===plan.id?{...balance,weeklyOverride:enabled}:balance)}:client));

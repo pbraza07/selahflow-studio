@@ -1,3 +1,9 @@
+# v1.3.255 release handoff — Stripe membership billing from Clients
+
+Release source: v1.3.255
+
+Stripe subscriptions in the Clients directory expose masked card details, secure customer update emails, default selection, removal of unused cards, and retry for a verified outstanding subscription invoice. Stripe Checkout setup completion updates the subscription default and creates an owner inbox alert. Migration 112 stores completed setup and read status.
+
 # v1.3.254 release handoff — Delete bookings from Clients
 
 Release source: v1.3.254
