@@ -1,3 +1,9 @@
+# v1.3.256 release handoff — All-method processing fee
+
+Release source: v1.3.256
+
+Payment setup has a business-specific processing fee toggle and editable rate. When enabled, new customer bookings, point-of-sale service sales, product orders, memberships and packages use the same rate across their available payment methods. Product tax uses the configured tax treatment for each item. Existing quoted bookings and existing Stripe subscriptions retain their previously agreed prices. New Stripe subscriptions use the renewal amount authorized at enrollment.
+
 # v1.3.255 release handoff — Stripe membership billing from Clients
 
 Release source: v1.3.255

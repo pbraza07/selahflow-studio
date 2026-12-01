@@ -16,7 +16,7 @@ export async function POST(req:Request){
   const owner=await requireOwner(req),raw=await req.text();if(raw.length>3000)throw Error('Invalid request.');const body=JSON.parse(raw),pool=getPool();
   if(body.action==='authorize')return Response.json(await authorizeNativePayment(pool,{...body,owner,sessionHash:tokenHash(sessionToken(req))}),{headers});
   if(body.action==='location')return Response.json(await saveTerminalLocation(pool,owner,body.locationId),{headers});
-  if(body.action==='cashMembership'){if(!/^[-a-f0-9]{36}$/i.test(body.membershipId||''))throw Error('Invalid membership.');return Response.json(await confirmCashMembership(pool,{owner,membershipId:body.membershipId,confirmed:body.confirmed,origin:trustedOrigin(req)}),{headers});}
+  if(body.action==='cashMembership'){if(!/^[-a-f0-9]{36}$/i.test(body.membershipId||''))throw Error('Invalid membership.');return Response.json(await confirmCashMembership(pool,{owner,membershipId:body.membershipId,expectedTotalCents:body.expectedTotalCents,confirmed:body.confirmed,origin:trustedOrigin(req)}),{headers});}
   if(!/^[-a-f0-9]{36}$/i.test(body.bookingId||''))throw Error('Invalid appointment.');
   const b=(await pool.query("SELECT id FROM businesses WHERE owner_id=$1 AND status='active'",[owner])).rows[0];if(!b)throw Error('Business unavailable.');
   if(body.action==='manualReceipt'){

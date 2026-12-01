@@ -40,9 +40,10 @@ export async function productTaxQuote(db,business,lines,customerAddress,api=prod
  await verifyProductTax(account,shop.address,api);
  const params={currency:'usd','customer_details[address_source]':'billing','expand[0]':'line_items'};
  for(const [key,value] of Object.entries(productAddress(customerAddress)))if(value)params['customer_details[address]['+key+']']=value;
- lines.forEach((line,i)=>{const prefix='line_items['+i+']';Object.assign(params,{[prefix+'[amount]']:line.priceCents*line.qty,[prefix+'[reference]']:line.id,[prefix+'[quantity]']:line.qty,[prefix+'[tax_behavior]']:'exclusive',[prefix+'[tax_code]']:line.taxCode,[prefix+'[performance_location]']:shop.stripe_location_id});});
+ const taxLines=lines.flatMap(line=>line.processingFeeCents?[line,{...line,id:line.id+'-fee',priceCents:line.processingFeeCents,qty:1}]:[line]);
+ taxLines.forEach((line,i)=>{const prefix='line_items['+i+']';Object.assign(params,{[prefix+'[amount]']:line.priceCents*line.qty,[prefix+'[reference]']:line.id,[prefix+'[quantity]']:line.qty,[prefix+'[tax_behavior]']:'exclusive',[prefix+'[tax_code]']:line.taxCode,[prefix+'[performance_location]']:shop.stripe_location_id});});
  const calculation=await api('tax/calculations',{account,params});assertTestPayment(calculation);
- const subtotal=lines.reduce((n,l)=>n+l.priceCents*l.qty,0);
+ const subtotal=taxLines.reduce((n,l)=>n+l.priceCents*l.qty,0);
  if(!/^taxcalc_[a-zA-Z0-9]+$/.test(calculation.id||'')||!Number.isSafeInteger(calculation.amount_total)||!Number.isSafeInteger(calculation.tax_amount_exclusive)||calculation.amount_total!==subtotal+calculation.tax_amount_exclusive)throw Error('Tax calculation could not be verified. Please try again.');
  if(calculation.tax_breakdown?.some(t=>t.taxability_reason==='not_collecting'))throw Error('Stripe is not collecting tax for this purchase. The business must review its registrations and product tax category.');
  return {shop,account,calculation,subtotal};

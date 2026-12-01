@@ -10,6 +10,7 @@ import type {CSSProperties} from 'react';
 export default function PaymentReturn(){
  const [slug,setSlug]=useState(''),[status,setStatus]=useState('checking'),[amount,setAmount]=useState<number|null>(null),[retry,setRetry]=useState(0);
  const [access,setAccess]=useState<{bookingId:string;token:string}|null>(null);
+ const [fee,setFee]=useState(0);
  const [preferOnsite,setPreferOnsite]=useState(false);
  const [description,setDescription]=useState(''),[linkError,setLinkError]=useState('');
  const [business,setBusiness]=useState<any>(null);
@@ -24,7 +25,7 @@ export default function PaymentReturn(){
   if(!session&&fragment.has('token')){
    const access={bookingId:fragment.get('booking_id')||'',token:fragment.get('token')||''};
    setAccess(access);let stopped=false;
-   void fetch('/api/public/payments/booking',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'preview',slug,...access})}).then(async r=>{const d=await r.json();if(stopped)return;if(!r.ok)throw Error(d.error);setStatus(d.status);setAmount(d.amountCents);setDescription(d.business+' · '+d.date+' · '+String(Math.floor(d.start/60)).padStart(2,'0')+':'+String(d.start%60).padStart(2,'0')+' Eastern');}).catch(e=>{if(!stopped){setStatus('invalid_link');setLinkError(e.message||'Payment link unavailable.');}});
+   void fetch('/api/public/payments/booking',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'preview',slug,...access})}).then(async r=>{const d=await r.json();if(stopped)return;if(!r.ok)throw Error(d.error);setStatus(d.status);setAmount(d.amountCents);setFee(d.processingFeeCents||0);setDescription(d.business+' · '+d.date+' · '+String(Math.floor(d.start/60)).padStart(2,'0')+':'+String(d.start%60).padStart(2,'0')+' Eastern');}).catch(e=>{if(!stopped){setStatus('invalid_link');setLinkError(e.message||'Payment link unavailable.');}});
    return()=>{stopped=true;};
   }
   if(!session){setStatus(query.get('cancelled')?'cancelled':'unavailable');return;}
@@ -42,7 +43,7 @@ export default function PaymentReturn(){
   {status==='awaiting_approval'&&<p role="status">Payment becomes available after the business accepts your booking.</p>}
   {['full','awaiting_approval'].includes(status)&&<button className="outline" onClick={()=>setRetry(v=>v+1)}>Refresh availability</button>}
   {description&&<p>{description}</p>}
-  {['paid','ready'].includes(status)&&amount!==null&&<p>{new Intl.NumberFormat('en-US',{style:'currency',currency:'USD'}).format(amount/100)}</p>}
+  {['paid','ready','onsite'].includes(status)&&amount!==null&&<p>Total: ${(amount/100).toFixed(2)}{fee>0&&<> · Includes ${(fee/100).toFixed(2)} processing fee</>}</p>}
   {['unavailable','pending','checking'].includes(status)&&<button className="outline" onClick={()=>{setStatus('checking');setRetry(v=>v+1);}}>Check payment status</button>}
   {['ready','onsite','awaiting_approval','cancelled','expired'].includes(status)&&access&&<BookingPayment slug={slug} id={access.bookingId} token={access.token} pending={status==='awaiting_approval'} preferOnsite={preferOnsite}/>}
   <p><a href={'/book/'+slug+'#registration-status'}>Check registration &amp; membership</a></p><small>No card details are stored in SelahFlow.</small>

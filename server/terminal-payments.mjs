@@ -1,3 +1,4 @@
+import {bookingCommissionBase} from './processing-fee.mjs';
 import {stripeApi,paymentConfigured} from './membership-payments.mjs';
 import {isStaging} from './staging-safety.mjs';
 import {assertTestPayment,applyBookingPayment,recordVerifiedBookingPayment,checkoutUrl} from './stripe-checkout.mjs';
@@ -74,7 +75,7 @@ export async function startTerminalPayment(pool,scope,origin,api=stripeApi){
   const lines=Array.isArray(d.paymentLines)&&d.paymentLines.length?d.paymentLines:[{id:d.serviceIds?.[0]||'',name:(d.services||['Appointment']).join(' + '),type:'service',price:cents/100,qty:1}];
   if(lines.reduce((n,l)=>n+Math.round(Number(l.price)*100)*l.qty,0)!==cents)throw Error('Saved payment lines need review.');
   if(!p)p=(await db.query('INSERT INTO booking_payments(booking_id,business_id,stripe_account_id,amount_cents,lines) VALUES($1,$2,$3,$4,$5::jsonb) RETURNING *',[scope.booking_id,scope.business_id,account,cents,JSON.stringify(lines)])).rows[0];
-  const eligible=Math.min(cents,p.lines.filter(l=>l.type==='service').reduce((n,l)=>n+Math.round(Number(l.price)*100)*l.qty,0));
+  const eligible=Math.min(cents,bookingCommissionBase(p.lines));
   const commission=await reserveCommission(db,{businessId:scope.business_id,kind:'booking',memberNumber:d.memberNumber,sourceId:scope.booking_id,account,grossCents:cents,eligibleCents:eligible},api);
   const pi=await api('payment_intents',{account,idempotencyKey:'terminal-'+scope.booking_id+'-'+(p.terminal_payment_intent_id||p.stripe_checkout_session_id||'initial'),params:{amount:cents,currency:'usd','payment_method_types[0]':'card_present',capture_method:'automatic',...(commission?{application_fee_amount:commission.fee_cents,'metadata[commission_claim_id]':commission.id}:{}),'metadata[booking_id]':scope.booking_id,'metadata[selahflow_business_id]':scope.business_id,'metadata[selahflow_channel]':'terminal',description:a.name+' · Appointment '+scope.booking_id}});
   assertTestPayment(pi);if(!/^pi_[A-Za-z0-9]+$/.test(pi.id||'')||typeof pi.client_secret!=='string')throw Error('Invalid Stripe collection response.');
