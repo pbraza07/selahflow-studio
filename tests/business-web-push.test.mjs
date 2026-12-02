@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {readFile} from 'node:fs/promises';
+import {readFile,readdir} from 'node:fs/promises';
+import ts from 'typescript';
 import {createECDH,createDecipheriv,createPublicKey,hkdfSync,verify} from 'node:crypto';
 import {PGlite} from '@electric-sql/pglite';
 import {allowedPushEndpoint,validPushSubscription,configured,encryptPushPayload,vapidJwt,sendWebPush} from '../server/push-crypto.mjs';
@@ -85,4 +86,60 @@ test('v1.3.11 owner/team authentication, unread read receipts and safe notificat
  assert.match(owner,/OwnerNotificationBell/);assert.match(owner,/DevicePushControls/);
  const team=await read('app/components/team-booking-review.tsx');
  assert.match(team,/TeamPushBell/);assert.match(team,/DevicePushControls/);
+});
+
+test('owners can dismiss membership and card alerts while approval records and tenant boundaries are preserved',async()=>{
+ const pg=new PGlite();
+ const booking='10000000-0000-4000-8000-000000000001',membership='10000000-0000-4000-8000-000000000002';
+ const card='10000000-0000-4000-8000-000000000003',foreign='10000000-0000-4000-8000-000000000004';
+ const cancellation='10000000-0000-4000-8000-000000000005';
+ try{
+  for(const file of (await readdir(new URL('../migrations/',import.meta.url))).filter(f=>f.endsWith('.sql')).sort())await pg.exec(await read('migrations/'+file));
+  await pg.exec(`
+   INSERT INTO users(id,email,password_hash) VALUES('a','a@example.test','test'),('b','b@example.test','test');
+   INSERT INTO businesses(id,owner_id,slug,name) VALUES('business-a','a','club-a','Club A'),('business-b','b','club-b','Club B');
+   INSERT INTO membership_plans(id,business_id,name,interval_unit,price_cents,sessions_included) VALUES('plan-a','business-a','Training','month',10000,5),('plan-b','business-b','Training','month',10000,5);
+   INSERT INTO customer_memberships(id,business_id,plan_id,customer_name,customer_email,price_cents,sessions_included,stripe_account_id)
+    VALUES('member-a','business-a','plan-a','Member A','a-member@example.test',10000,5,'manual'),('member-b','business-b','plan-b','Member B','b-member@example.test',10000,5,'manual');
+   INSERT INTO booking_requests(id,business_id,owner_id,date,staff_id,start_minute,duration,details,reviewer)
+    VALUES('${booking}','business-a','a','2026-12-02','coach',540,30,'{"customerName":"Booking"}','coach');
+   INSERT INTO membership_requests(id,business_id,plan_id,details)
+    VALUES('${membership}','business-a','plan-a','{"name":"Applicant"}');
+   INSERT INTO membership_card_updates(id,business_id,membership_id,stripe_session_id,completed_at)
+    VALUES('${card}','business-a','member-a','test-a',now()),('${foreign}','business-b','member-b','test-b',now());
+   INSERT INTO team_cancellation_requests(id,business_id,owner_id,appointment_id,staff_id,staff_name,reason,snapshot)
+    VALUES('${cancellation}','business-a','a','appointment','coach','Coach','Request','{"customerName":"Cancellation","date":"2026-12-02"}');
+  `);
+  const source=(await read('app/api/push/inbox/route.ts')).replace(/^import .*;$/gm,'');
+  const output=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
+  const route={};
+  new Function('exports','pushContext','validOrigin',output)(route,async req=>({
+   pool:pg,businessId:req.headers.get('x-business')||'business-a',reviewer:req.headers.get('x-reviewer')||'owner'
+  }),()=>true);
+  const request=(body,headers={})=>new Request('https://studio.example/api/push/inbox',body?{
+   method:'POST',headers:{...headers,'content-type':'application/json'},body:JSON.stringify(body)
+  }:{headers});
+  const dismiss=(id,kind,headers)=>route.POST(request({action:'dismiss',id,kind},headers));
+  const get=async headers=>{
+   const response=await route.GET(request(null,headers));
+   assert.equal(response.status,200);
+   return response.json();
+  };
+  assert.equal((await get()).unread,4);
+  assert.equal((await dismiss(booking,'booking')).status,400);
+  assert.equal((await dismiss(cancellation,'cancellation')).status,400);
+  assert.equal((await dismiss(booking,'membership')).status,404);
+  assert.equal((await dismiss(foreign,'membership_card_update')).status,404);
+  assert.equal((await dismiss(card,'membership_card_update',{'x-reviewer':'coach'})).status,403);
+  assert.equal((await dismiss(card,'membership_card_update')).status,200);
+  assert.equal((await dismiss(card,'membership_card_update')).status,200);
+  assert.equal((await dismiss(membership,'membership')).status,200);
+  const after=await get();
+  assert.equal(after.unread,2);
+  assert.deepEqual(after.items.map(item=>item.id).sort(),[booking,cancellation].sort());
+  assert.equal((await get({'x-reviewer':'coach'})).items[0].id,booking);
+  assert.equal((await get({'x-business':'business-b'})).items[0].id,foreign);
+  assert.equal((await pg.query('SELECT status FROM membership_requests WHERE id=$1',[membership])).rows[0].status,'pending');
+  assert.ok((await pg.query('SELECT completed_at FROM membership_card_updates WHERE id=$1',[card])).rows[0].completed_at);
+ }finally{await pg.close();}
 });
