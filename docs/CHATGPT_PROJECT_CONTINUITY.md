@@ -4,6 +4,8 @@ Release source: v1.3.261
 
 Owners can suspend recurring memberships from Clients. A pause stops membership credit access and automatic Stripe collection, including automatic retries on existing invoices. Resume restores billing on its existing schedule and membership access for paid periods. Booking history and previously recorded payments are retained.
 
+Verified LIVE in production December 2, 2026 via PR #221, application commit bab844049891cf8e031eb01946284253c4f7a49d, and Render deploy dep-dc84i9lg1s2s738spj00. Migration 115 completed. TypeScript, production build, 17 focused tests, and the client card interaction check passed. Production health and the billing endpoint authentication check passed. No live customer subscription was changed for verification.
+
 # v1.3.260 release handoff — Reconcile older attendance debits
 
 Release source: v1.3.260
