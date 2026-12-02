@@ -1,3 +1,5 @@
+import {randomUUID} from 'node:crypto';
+import {memberRegistrationIdentity} from '../server/member-id-policy.mjs';
 import {dateOnly,registrationAnswerRows} from '../server/client-registration-fields.mjs';
 import {clientCardBalance} from '../server/client-card-balance.mjs';
 import {loadMembershipAttendance,membershipAttendanceBreakdown} from '../server/membership-attendance.mjs';
@@ -67,8 +69,8 @@ test('actual clients GET is owner scoped, includes archived booking history, ded
   const anchor=buildClientDirectory([appointment('a','Alex')],settings,'owner-a')[0].id;
   await pg.query('INSERT INTO business_client_profiles(id,owner,source_key,name,email,archived) VALUES($1,$2,$3,$4,$5,TRUE)',['archived-profile','owner-a',anchor,'Alex','alex@example.test']);
   const db={query:(sql,values)=>pg.query(sql,values),release(){}};
-  globalThis.__bookingStatusRoute={dateOnly,registrationAnswerRows,clientCardBalance,loadMembershipAttendance,membershipAttendanceBreakdown,attachCardPayments,currentProfileQuestions,deletionErrorMessage,clientProfileEditToken,allBookingStatusRows,decorateBookingTimeline,buildClientDirectory,pendingBookingAsAppointment,applyClientProfiles,getPool:()=>({...db,connect:async()=>db}),requireOwner:async req=>{const owner=req.headers.get('x-test-owner');if(!owner)throw Error('AUTH_REQUIRED');return owner;}};
-  let source=await readFile(new URL('../app/api/studio/clients/route.ts',import.meta.url),'utf8');source=source.replace(/^import .*;$/gm,'');source='const {dateOnly,registrationAnswerRows,clientCardBalance,loadMembershipAttendance,membershipAttendanceBreakdown,attachCardPayments,currentProfileQuestions,deletionErrorMessage,clientProfileEditToken,allBookingStatusRows,decorateBookingTimeline,buildClientDirectory,pendingBookingAsAppointment,applyClientProfiles,getPool,requireOwner}=globalThis.__bookingStatusRoute;\n'+source;
+  globalThis.__bookingStatusRoute={randomUUID,memberRegistrationIdentity,validOrigin:()=>true,dateOnly,registrationAnswerRows,clientCardBalance,loadMembershipAttendance,membershipAttendanceBreakdown,attachCardPayments,currentProfileQuestions,deletionErrorMessage,clientProfileEditToken,allBookingStatusRows,decorateBookingTimeline,buildClientDirectory,pendingBookingAsAppointment,applyClientProfiles,getPool:()=>({...db,connect:async()=>db}),requireOwner:async req=>{const owner=req.headers.get('x-test-owner');if(!owner)throw Error('AUTH_REQUIRED');return owner;}};
+  let source=await readFile(new URL('../app/api/studio/clients/route.ts',import.meta.url),'utf8');source=source.replace(/^import .*;$/gm,'');source='const {randomUUID,memberRegistrationIdentity,validOrigin,dateOnly,registrationAnswerRows,clientCardBalance,loadMembershipAttendance,membershipAttendanceBreakdown,attachCardPayments,currentProfileQuestions,deletionErrorMessage,clientProfileEditToken,allBookingStatusRows,decorateBookingTimeline,buildClientDirectory,pendingBookingAsAppointment,applyClientProfiles,getPool,requireOwner}=globalThis.__bookingStatusRoute;\n'+source;
   const route=await import(url(compile(source)));
   const request=owner=>new Request('https://studio.example/api/studio/clients',{headers:owner?{'x-test-owner':owner}:{}});
   assert.equal((await route.GET(request())).status,401);
@@ -79,6 +81,39 @@ test('actual clients GET is owner scoped, includes archived booking history, ded
   assert.equal(result.bookings.find(x=>x.id==='declined').bookingRequest,true);
   assert.equal(result.bookings.find(x=>x.id==='pending').bookingRequest,true);assert.doesNotMatch(JSON.stringify(result),/OtherTenantSecret/);
   assert.equal(result.bookings.find(x=>x.id==='a').paymentTracking,'pending');
+  const saveNote=(owner,clientId,note,expectedUpdatedAt=null)=>route.POST(new Request('https://studio.example/api/studio/clients',{
+   method:'POST',headers:{'x-test-owner':owner,'Content-Type':'application/json'},
+   body:JSON.stringify({action:'saveNote',clientId,note,expectedUpdatedAt,ownerNoteUpdatedAt:'1900-01-01T00:00:00Z'})
+  }));
+  const blair=result.clients.find(c=>c.name==='Blair');
+  assert.equal((await saveNote('owner-b',blair.id,'Foreign note')).status,409);
+  assert.equal((await saveNote('owner-a',blair.id,'x'.repeat(1001))).status,400);
+  const beforeNote=Date.now();
+  const firstNote=await saveNote('owner-a',blair.id,'Private note\nSecond line');
+  assert.equal(firstNote.status,200,await firstNote.clone().text());
+  const saved=await firstNote.json();
+  assert.ok(Date.parse(saved.ownerNoteUpdatedAt)>=beforeNote-10&&Date.parse(saved.ownerNoteUpdatedAt)<=Date.now());
+  assert.notEqual(saved.clientId,blair.id,'booking-only card receives a stable profile');
+  const noted=await (await route.GET(request('owner-a'))).json();
+  assert.equal(noted.clients.filter(c=>c.name==='Blair').length,1);
+  const savedBlair=noted.clients.find(c=>c.id===saved.clientId);
+  assert.equal(savedBlair.ownerNote,'Private note\nSecond line');
+  assert.equal(savedBlair.ownerNoteUpdatedAt,saved.ownerNoteUpdatedAt);
+  assert.equal(savedBlair.history[0].id,'pending');
+  assert.doesNotMatch(JSON.stringify(noted.bookings),/Private note/);
+  assert.equal((await saveNote('owner-a',saved.clientId,'Stale edit')).status,409);
+  const cleared=await (await saveNote('owner-a',saved.clientId,'',saved.ownerNoteUpdatedAt)).json();
+  assert.equal(cleared.ownerNote,'');
+  assert.ok(Date.parse(cleared.ownerNoteUpdatedAt)>Date.parse(saved.ownerNoteUpdatedAt));
+  const memberOnlyId=randomUUID();
+  await pg.exec("INSERT INTO membership_plans(id,business_id,name,interval_unit,price_cents,sessions_included) VALUES('note-plan','biz-owner-a','Note Plan','month',10000,10)");
+  await pg.query("INSERT INTO customer_memberships(id,business_id,plan_id,customer_name,customer_email,price_cents,sessions_included,stripe_account_id) VALUES($1,'biz-owner-a','note-plan','Member Only','member@example.test',10000,10,'manual')",[memberOnlyId]);
+  const memberCard=await saveNote('owner-a','membership-'+memberOnlyId,'Member note');
+  assert.equal(memberCard.status,200,await memberCard.clone().text());
+  const memberResults=(await (await route.GET(request('owner-a'))).json()).clients.filter(c=>c.name==='Member Only');
+  assert.equal(memberResults.length,1);
+  assert.equal(memberResults[0].ownerNote,'Member note');
+  assert.equal(memberResults[0].membershipName,'Note Plan');
   await pg.query("INSERT INTO events(id,owner,created,kind,data) VALUES('paid','owner-a',$1,'cash_sale',$2)",['2026-10-22T14:00:00Z',JSON.stringify({bookingId:'a'})]);
   result=await (await route.GET(request('owner-a'))).json();assert.equal(result.bookings.find(x=>x.id==='a').paymentTracking,'completed');
   assert.ok(result.bookings.find(x=>x.id==='a').bookingTimeline.some(x=>x.status==='Payment completed'));

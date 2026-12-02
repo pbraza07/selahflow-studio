@@ -764,6 +764,11 @@ button:focus-visible,a:focus-visible{outline:3px solid #123F3A;outline-offset:3p
 .sf-clients-page .sf-client-summary-actions :is(button,a){min-height:43px;display:inline-flex;align-items:center;justify-content:center;gap:6px}
 .sf-clients-page .sf-client-remove{border-color:var(--sf-border)!important;background:var(--sf-secondary-button)!important;color:var(--sf-on-secondary-button)!important}
 .sf-clients-page .sf-client-remove:hover{border-color:var(--sf-accent)!important}
+.sf-client-note{display:grid;gap:8px;min-width:0;padding:12px 0;border-top:1px solid var(--sf-border)}
+.sf-client-note label{display:grid;gap:5px;margin:0;font-size:13px;font-weight:700}
+.sf-client-note textarea{width:100%;box-sizing:border-box;resize:vertical;font:inherit;font-weight:400}
+.sf-client-note-actions{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
+.sf-client-note-actions button{min-height:43px}
 .sf-clients-page .sf-client-private-notes{padding:11px 0;border-top:1px solid var(--sf-border)}
 .sf-clients-page .sf-client-private-notes h4{font-size:13px;margin:4px 0 8px;color:var(--sf-on-surface)!important}
 .sf-clients-page .sf-client-private-notes p{white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px;line-height:1.6;margin:0;color:var(--sf-on-surface)!important}

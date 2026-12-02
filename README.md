@@ -1,3 +1,9 @@
+# v1.3.263 release handoff — Private notes on client cards
+
+Release source: v1.3.263
+
+Owners can save and edit a private note directly from each client card. Migration 117 stores the note and its server-generated last saved timestamp, displayed in Eastern time.
+
 # v1.3.262 release handoff — Keep paid credits during a membership pause
 
 Release source: v1.3.262
