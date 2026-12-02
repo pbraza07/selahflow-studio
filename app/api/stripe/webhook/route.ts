@@ -82,10 +82,10 @@ export async function POST(req:Request){
    }else if(event.type==='invoice.payment_failed'){
     const sub=invoiceSubscriptionId(object);
     if(sub)await db.query(
-     "UPDATE customer_memberships SET status='past_due',updated_at=now() WHERE stripe_subscription_id=$1 AND stripe_account_id=$2 AND business_id=$3 AND (paid_through IS NULL OR paid_through<=now())",
+     "UPDATE customer_memberships SET status='past_due',updated_at=now() WHERE stripe_subscription_id=$1 AND stripe_account_id=$2 AND business_id=$3 AND status NOT IN ('paused','canceled') AND (paid_through IS NULL OR paid_through<=now())",
      [sub,account,merchant.business_id]);
    }else if(event.type==='customer.subscription.updated'){
-    await db.query("UPDATE customer_memberships SET status=CASE WHEN $1 IN ('past_due','unpaid') THEN 'past_due' WHEN $1='canceled' THEN 'canceled' ELSE status END,updated_at=now() WHERE stripe_subscription_id=$2 AND stripe_account_id=$3 AND business_id=$4",[object.status,object.id,account,merchant.business_id]);
+    await db.query("UPDATE customer_memberships SET status=CASE WHEN $1='canceled' THEN 'canceled' WHEN status IN ('paused','canceled') THEN status WHEN $1 IN ('past_due','unpaid') THEN 'past_due' ELSE status END,updated_at=now() WHERE stripe_subscription_id=$2 AND stripe_account_id=$3 AND business_id=$4",[object.status,object.id,account,merchant.business_id]);
    }else if(event.type==='customer.subscription.deleted'){
     await db.query("UPDATE customer_memberships SET status='canceled',updated_at=now() WHERE stripe_subscription_id=$1 AND stripe_account_id=$2 AND business_id=$3",
      [object.id,account,merchant.business_id]);

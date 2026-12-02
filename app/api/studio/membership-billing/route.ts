@@ -15,7 +15,7 @@ export async function POST(req:Request){
   const input=JSON.parse(raw);
   const {id,action,method,operationId,invoiceId,amountDue}=input||{};
   if(typeof id!=='string'||!/^[a-zA-Z0-9_-]{1,120}$/.test(id)||
-     !['view','send','default','remove','retry'].includes(action)||
+     !['view','send','default','remove','retry','pause','resume'].includes(action)||
      action!=='view'&&(typeof operationId!=='string'||!/^[a-f0-9-]{36}$/i.test(operationId))||
      ['default','remove'].includes(action)&&(typeof method!=='string'||!/^pm_[A-Za-z0-9]+$/.test(method))||
      action==='retry'&&(typeof invoiceId!=='string'||!/^in_[A-Za-z0-9]+$/.test(invoiceId)||!Number.isSafeInteger(amountDue)||amountDue<=0))

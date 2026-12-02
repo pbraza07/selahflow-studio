@@ -26,6 +26,7 @@ export async function membershipBillingAction(db,{business,owner,input,origin,ap
  const member=(await db.query('SELECT m.*,p.interval_unit,p.interval_count,p.name AS plan_name FROM customer_memberships m JOIN membership_plans p ON p.id=m.plan_id AND p.business_id=m.business_id WHERE m.id=$1 AND m.business_id=$2 FOR UPDATE OF m',[input.id,business.id])).rows[0];
  if(member?.billing_type==='package'&&['setInitialDate','syncRecurrence'].includes(input.action))throw Error('Service packages do not have recurring billing.');
  if(!member)throw Error('Choose a member in this business.');
+ if(member.status==='paused')throw Error('Resume this membership before changing its billing schedule.');
  const requestId=String(input.requestId||'');if(!/^[a-f0-9-]{36}$/i.test(requestId))throw Error('Invalid update request.');
  if(input.action==='setInitialDate'){
   const value=String(input.initialDate||'');if(!/^\d{4}-\d{2}-\d{2}$/.test(value)||new Date(value+'T12:00:00Z').toISOString().slice(0,10)!==value||value>new Date().toISOString().slice(0,10))throw Error('Enter a valid initial date no later than today.');
