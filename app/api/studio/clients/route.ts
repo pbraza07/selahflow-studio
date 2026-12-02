@@ -39,7 +39,7 @@ async function businessFor(owner: string,db:{query:(sql:string,values:unknown[])
 async function directory(owner:string,db:{query:(sql:string,values:unknown[])=>Promise<{rows:any[]}>},settings:Record<string,unknown>){
  const [appointments,profiles,requests,payments,clientEvents,attendance]=await Promise.all([
   db.query('SELECT id,date,start,duration,staff,status,data FROM appointments WHERE owner=$1 ORDER BY date DESC,start DESC',[owner]),
-  db.query('SELECT id,source_key,anchor_appointment_id,name,email,phone,notes,owner_note,owner_note_updated_at,archived,import_columns,registration_answers,registration_field_labels,member_number,date_of_birth,deleted_at,first_name,last_name,previous_member_numbers,updated_at,registration_identity FROM business_client_profiles WHERE owner=$1 ORDER BY created_at,id',[owner]),
+  db.query('SELECT id,source_key,anchor_appointment_id,name,email,phone,notes,owner_notes,archived,import_columns,registration_answers,registration_field_labels,member_number,date_of_birth,deleted_at,first_name,last_name,previous_member_numbers,updated_at,registration_identity FROM business_client_profiles WHERE owner=$1 ORDER BY created_at,id',[owner]),
   db.query("SELECT id,date,staff_id,start_minute,duration,details,status,created_at,reviewed_at,appointment_id FROM booking_requests WHERE owner_id=$1 ORDER BY created_at DESC",[owner]),
   db.query('SELECT p.booking_id,p.status,p.paid_at FROM booking_payments p JOIN businesses b ON b.id=p.business_id WHERE b.owner_id=$1',[owner]),
   db.query("SELECT kind,created,data FROM events WHERE owner=$1 AND kind IN ('status','cash_sale')",[owner]),
@@ -180,7 +180,7 @@ export async function POST(req:Request){
   raw=await req.text();
   if(raw.length>60000)throw Error('Client request exceeds the allowed size.');
   const body=JSON.parse(raw);
-  if(!['create','update','archive','restore','deleteArchived','delete','replaceLegacyId','saveNote'].includes(body?.action))throw Error('Invalid client action.');
+  if(!['create','update','archive','restore','deleteArchived','delete','replaceLegacyId','saveNote','deleteNote'].includes(body?.action))throw Error('Invalid client action.');
   const owner=await requireOwner(req),pool=getPool(),db=await pool.connect();
   try{
    await db.query('BEGIN');
@@ -194,27 +194,32 @@ export async function POST(req:Request){
    const profile=validId(id)?result.profiles.find(p=>p.id===id):null;
    const client=selected||archived;
    let responseId=id;
-   if(body.action==='saveNote'){
-    if(!selected||profile?.archived||profile?.deleted_at)throw Error('This client no longer exists. Refresh your directory.');
-    if(typeof body.note!=='string'||body.note.length>1000)throw Error('Enter a note of up to 1,000 characters.');
-    const previous=profile?.owner_note_updated_at;
-    if(body.expectedUpdatedAt!==(previous?new Date(previous).toISOString():null))throw Error('The note changed. Reload the saved note before editing again.');
-    const note=body.note.trim();
-    let savedAt=previous??null;
-    if(note!==(profile?.owner_note??'')){
-     if(profile){
-      savedAt=(await db.query("UPDATE business_client_profiles SET owner_note=$3,owner_note_updated_at=GREATEST(clock_timestamp(),owner_note_updated_at+interval '1 millisecond') WHERE owner=$1 AND id=$2 AND NOT archived AND deleted_at IS NULL RETURNING owner_note_updated_at",[owner,id,note])).rows[0]?.owner_note_updated_at;
-      if(!savedAt)throw Error('This client no longer exists. Refresh your directory.');
-     }else{
-      responseId=randomUUID();
-      savedAt=(await db.query(`INSERT INTO business_client_profiles
-       (id,owner,source_key,anchor_appointment_id,name,email,phone,date_of_birth,member_number,first_name,last_name,registration_identity,owner_note,owner_note_updated_at)
-       VALUES($1,$2,$3,$4,$5,$6,$7,$8::date,$9,$10,$11,$12::uuid,$13,clock_timestamp()) RETURNING owner_note_updated_at`,
-       [responseId,owner,id,selected.history?.at(-1)?.id||null,selected.name,selected.email||'',selected.phone||'',selected.dateOfBirth||null,selected.memberNumber||null,selected.firstName||'',selected.lastName||'',selected.memberNumber?await memberRegistrationIdentity(db,business.id,selected.memberNumber):null,note])).rows[0].owner_note_updated_at;
-     }
+   if(body.action==='saveNote'||body.action==='deleteNote'){
+    const adding=body.action==='saveNote';
+    const noteId=body.noteId;
+    if(typeof noteId!=='string'||!/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(noteId))throw Error('Invalid note ID.');
+    if(adding&&(typeof body.note!=='string'||!body.note.trim()||body.note.length>1000))throw Error('Enter a note of up to 1,000 characters.');
+    const savedProfile=profile||result.profiles.find(p=>p.source_key===id);
+    const card=selected||result.clients.find(c=>c.id===savedProfile?.id);
+    if(!validClientId(id)||!card||savedProfile?.archived||savedProfile?.deleted_at)throw Error('This client no longer exists. Refresh your directory.');
+    responseId=savedProfile?.id||id;
+    const existing=savedProfile?.owner_notes||[];
+    const saved=existing.find((note:{id:string})=>note.id===noteId);
+    const text=adding?body.note.trim():'';
+    if(adding&&saved&&saved.text!==text)throw Error('This note changed. Add it again as a new note.');
+    const notes=adding?(saved?existing:[{id:noteId,text,createdAt:new Date().toISOString()},...existing]):existing.filter((note:{id:string})=>note.id!==noteId);
+    if(savedProfile&&(adding?!saved:!!saved)){
+     const updated=(await db.query('UPDATE business_client_profiles SET owner_notes=$3::jsonb WHERE owner=$1 AND id=$2 AND NOT archived AND deleted_at IS NULL RETURNING id',[owner,responseId,JSON.stringify(notes)])).rows[0];
+     if(!updated)throw Error('This client no longer exists. Refresh your directory.');
+    }else if(adding&&!savedProfile){
+     responseId=randomUUID();
+     await db.query(`INSERT INTO business_client_profiles
+      (id,owner,source_key,anchor_appointment_id,name,email,phone,date_of_birth,member_number,first_name,last_name,registration_identity,owner_notes)
+      VALUES($1,$2,$3,$4,$5,$6,$7,$8::date,$9,$10,$11,$12::uuid,$13::jsonb)`,
+      [responseId,owner,id,card.history?.at(-1)?.id||null,card.name,card.email||'',card.phone||'',card.dateOfBirth||null,card.memberNumber||null,card.firstName||'',card.lastName||'',card.memberNumber?await memberRegistrationIdentity(db,business.id,card.memberNumber):null,JSON.stringify(notes)]);
     }
     await db.query('COMMIT');
-    return Response.json({ok:true,clientId:responseId,ownerNote:note,ownerNoteUpdatedAt:savedAt},{headers:noStore});
+    return Response.json({ok:true,clientId:responseId,ownerNotes:notes},{headers:noStore});
    }else if(body.action==='replaceLegacyId'){
     if(!selected||body.oldMemberNumber!==selected.memberNumber)throw Error('This registration changed. Refresh before continuing.');
     const replacement=await replaceLegacyMemberId(db,{owner,businessId:business.id,client:selected});
