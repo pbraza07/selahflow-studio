@@ -1,3 +1,9 @@
+# v1.3.261 release handoff — Pause and resume memberships
+
+Release source: v1.3.261
+
+Owners can suspend recurring memberships from Clients. A pause stops membership credit access and automatic Stripe collection, including automatic retries on existing invoices. Resume restores billing on its existing schedule and membership access for paid periods. Booking history and previously recorded payments are retained.
+
 # v1.3.260 release handoff — Reconcile older attendance debits
 
 Release source: v1.3.260

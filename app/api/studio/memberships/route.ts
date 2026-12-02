@@ -213,6 +213,7 @@ export async function POST(req:Request){
     await client.query('BEGIN');
     const member=(await client.query("SELECT m.*,p.interval_unit,p.interval_count,p.sessions_included AS plan_sessions,p.price_cents FROM customer_memberships m JOIN membership_plans p ON p.id=m.plan_id WHERE m.business_id=$1 AND m.id=$2 FOR UPDATE",[business.id,id])).rows[0];
     if(!member)throw Error('Member not found.');
+    if(member.status==='paused')throw Error('Resume this membership before recording payment.');
     if(member.billing_type==='package'&&input.action==='renewMembership')throw Error('One-time packages cannot be renewed as memberships.');
     if(member.stripe_account_id?.startsWith('acct_'))throw Error('Stripe manages this membership payment and renewal. Do not confirm it manually.');
     if(input.action==='renewMembership'&&String(input.memberNumber||'').trim().toUpperCase()!==String(member.member_number||'').toUpperCase())throw Error('Enter the client membership number to renew.');

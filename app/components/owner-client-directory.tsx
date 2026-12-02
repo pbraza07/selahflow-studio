@@ -1,6 +1,7 @@
 'use client';
 import PlayerWeeklyOverride from './player-weekly-override';
 import CreditCarryover from './credit-carryover';
+import MembershipPause from './membership-pause';
 import ClientMembershipBilling from './client-membership-billing';
 import OwnerMemberships from './owner-memberships';
 import ClientCardPayments,{type CardPayments} from './client-card-payments';
@@ -31,7 +32,7 @@ export type Visit={membershipCredits?:{plan:string;periodStart:string|null;scope
  answers?:Answer[];originalAnswers?:Answer[];customerName?:string;customerEmail?:string;customerPhone?:string;customerMemberNumber?:string;dateOfBirth?:string;firstName?:string;lastName?:string;
  originalSubmission?:{customerName:string;customerEmail:string;customerPhone:string;customAnswers?:Record<string,string|boolean>}|null;submittedAt?:string|null;policyAccepted?:boolean;policyAcceptedAt?:string|null;
 };
-type Client={currentQuestions?:Answer[];cardPayments?:CardPayments;balances?:{id:string;name:string;status:string;used:number;left:number;total:number;recurring:boolean;attendance?:MembershipAttendance;periodAttended?:number|null;stripeBilling?:boolean;billingAmount?:number;billingInterval?:string;billingIntervalCount?:number;weeklySessions?:number|null;weeklyOverride?:boolean;carryCreditCount?:number;carryCredit?:boolean;periodEnd?:string;nextDate:string|null;nextTotal:number|null}[];enrollmentIds?:string[];paymentEmails?:number;membershipCoupons?:(ClientCoupon&{membershipId:string;planName:string})[];idUsesSequence?:boolean;
+type Client={currentQuestions?:Answer[];cardPayments?:CardPayments;balances?:{id:string;name:string;status:string;used:number;left:number;total:number;recurring:boolean;attendance?:MembershipAttendance;periodAttended?:number|null;canPause?:boolean;stripeBilling?:boolean;billingAmount?:number;billingInterval?:string;billingIntervalCount?:number;weeklySessions?:number|null;weeklyOverride?:boolean;carryCreditCount?:number;carryCredit?:boolean;periodEnd?:string;nextDate:string|null;nextTotal:number|null}[];enrollmentIds?:string[];paymentEmails?:number;membershipCoupons?:(ClientCoupon&{membershipId:string;planName:string})[];idUsesSequence?:boolean;
  membershipBadge?:MembershipBadgeDesign|null;memberNumber?:string;membershipName?:string;membershipStatus?:string;membershipAnswers?:Answer[];membershipDetails?:MembershipDetails;membershipRegistration?:{name:string;firstName:string;lastName:string;email:string;phone:string;dateOfBirth:string;memberNumber:string};dateOfBirth?:string;
  id:string;firstName?:string;lastName?:string;editToken?:string;previousMemberNumbers?:string[];profileUpdatedAt?:string;name:string;email:string;phone:string;bookedSessions:number;attendedSessions:number;
  attendanceDays:string[];serviceTypes:string[];serviceNames:string[];latestDate:string;history:Visit[];notes?:string;importColumns?:Record<string,string|boolean>;registrationAnswers?:Record<string,string|boolean>;registrationFieldLabels?:Record<string,string>;managed?:boolean;firstBooking?:Visit|null;latestBookingAnswers?:Answer[];
@@ -297,6 +298,7 @@ export default function OwnerClientDirectory({onBook,slug,onOpenPayments,onAtten
    {profileTab==='Membership'&&selected.balances?.map(plan=><section className="sf-client-card-balance" key={plan.id}>
     <header><strong translate="no">{plan.name}</strong><span>{plan.left} / {plan.total} sessions remaining</span></header>
     {plan.attendance&&<MembershipCreditBreakdown attendance={plan.attendance}/>}
+    {plan.canPause&&<MembershipPause id={plan.id} paused={plan.status==='paused'} stripeBilling={!!plan.stripeBilling}/>}
     {plan.stripeBilling&&<ClientMembershipBilling id={plan.id} amount={plan.billingAmount||0} interval={plan.billingInterval||''} intervalCount={plan.billingIntervalCount||1}/>}
    </section>)}
    {profileTab==='Membership'&&(!!selected.enrollmentIds?.length||assignment)&&<OwnerMemberships prefill={assignment} key={selected.id} slug={slug} onOpenPayments={onOpenPayments} enrollmentIds={selected.enrollmentIds||[]}/>}
@@ -361,6 +363,7 @@ export default function OwnerClientDirectory({onBook,slug,onOpenPayments,onAtten
      <dl>{[[plan.recurring?'Credits used this period':'Package credits used',plan.used],['Credits left',plan.left],[plan.recurring?'Period total':'Package total',plan.total]].map(([label,count])=><div key={label}><dt>{label}</dt><dd>{count}</dd></div>)}</dl>
      {plan.periodAttended!=null&&<small>{plan.periodAttended} attended this period</small>}
      {plan.attendance&&<MembershipCreditBreakdown attendance={plan.attendance}/>}
+     {plan.canPause&&<MembershipPause id={plan.id} paused={plan.status==='paused'} stripeBilling={!!plan.stripeBilling}/>}
      {plan.stripeBilling&&<ClientMembershipBilling id={plan.id} amount={plan.billingAmount||0} interval={plan.billingInterval||''} intervalCount={plan.billingIntervalCount||1}/>}
      {plan.nextDate&&<small>Next period · {humanDate(plan.nextDate)} · {plan.nextTotal} sessions on renewal</small>}
      {((plan.recurring&&!!plan.weeklySessions)||plan.weeklyOverride)&&<PlayerWeeklyOverride id={plan.id} checked={!!plan.weeklyOverride} onSaved={async enabled=>{

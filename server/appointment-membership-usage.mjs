@@ -26,6 +26,10 @@ export async function debitAppointmentMembershipSession(client,{owner,memberNumb
  );
  const prior=(await client.query("SELECT l.membership_id FROM membership_session_ledger l JOIN businesses b ON b.id=l.business_id WHERE b.owner_id=$1 AND l.appointment_id=$2 AND l.event_type='session_used' LIMIT 1",[owner,appointmentId])).rows[0];
  let member=prior?result.rows.find(m=>m.id===prior.membership_id):result.rows.find(m=>m.status==='active')||result.rows[0];
+ if(member?.status==='paused'){
+  const visit=(await client.query('SELECT data FROM appointments WHERE owner=$1 AND id=$2',[owner,appointmentId])).rows[0];
+  if(storedAppointmentData(visit).membershipCovered===true)throw Error('Resume this membership before recording attendance for a covered booking.');
+ }
  if(member)member=await refreshMemberPeriod(client,member);
  if(prior)return {deducted:false,alreadyDeducted:true,memberFound:!!member,active:member?.status==='active',remaining:member?Math.max(0,Number(member.sessions_included)-Number(member.sessions_used)):null};
  if(!member)return {deducted:false,alreadyDeducted:false,memberFound:false,remaining:null};

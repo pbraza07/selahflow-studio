@@ -1,3 +1,4 @@
+import {changeMembershipPause} from './membership-pause.mjs';
 import {randomUUID,createHash} from 'node:crypto';
 import {invoiceSubscriptionId,paymentConfigured,stripeApi} from './membership-payments.mjs';
 import {assertTestPayment,checkoutUrl} from './stripe-checkout.mjs';
@@ -80,6 +81,7 @@ export async function applyMembershipCardUpdate(db,{businessId,account,session},
 }
 
 export async function manageMembershipBilling(pool,{owner,id,action,method,origin,operationId,invoiceId,amountDue},api=stripeApi,send=sendNotificationChannel){
+ if(action==='pause'||action==='resume')return changeMembershipPause(pool,{owner,id,action,operationId},stripeScope,api);
  if(!paymentConfigured()&&api===stripeApi)throw Error('Stripe membership billing is unavailable.');
  const result=await withTransaction(pool,async db=>{
   const member=(await db.query(memberScope+' AND b.owner_id=$2 FOR UPDATE OF m',[id,owner])).rows[0];
@@ -151,7 +153,7 @@ export async function manageMembershipBilling(pool,{owner,id,action,method,origi
   }
   const latest=ref(sub.latest_invoice);
   const invoice=validRef(latest,'in')?await stripe('invoices/'+latest,get):null;
-  const canRetry=invoiceOpen(invoice,member);
+  const canRetry=member.status!=='paused'&&!sub.pause_collection&&sub.status!=='paused'&&invoiceOpen(invoice,member);
   if(action==='retry'){
    if(!canRetry||!signableStatuses.has(sub.status)||!validRef(currentDefault,'pm'))throw Error('No failed membership invoice with a saved payment method is ready to retry.');
    if(invoice.id!==invoiceId||invoice.amount_remaining!==amountDue)throw Error('The outstanding invoice changed. Refresh billing before retrying.');
