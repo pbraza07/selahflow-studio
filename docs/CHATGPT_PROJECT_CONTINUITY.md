@@ -4,6 +4,8 @@ Release source: v1.3.264
 
 Schedule opens in Weekly view and places the Daily, Weekly and Monthly controls above date navigation. Client cards show separate notes with their Eastern timestamps and confirm individual deletions. Migration 118 preserves previously saved notes and their timestamps.
 
+Verified LIVE in production December 2, 2026 at 1:50:48 PM Eastern via PR #224, application commit 8f2b46a54d7714f34ec473c3ef7e14f7d866e2fc, and Render deploy dep-dc86g2ajnfac73eqfm00. Render reported database migrations ready. Health reported v1.3.264 and signed-out note add and delete requests returned HTTP 401. TypeScript, production build and 11 focused tests passed. Rendered controls were exercised locally for default Weekly and period navigation, and note tests covered migration, Eastern timestamps, cancellation and individual deletion. The full suite passed 835 of 850 tests with the same 15 failures as v1.3.263. Note mutations were verified with synthetic clients.
+
 # v1.3.263 release handoff — Private notes on client cards
 
 Release source: v1.3.263
