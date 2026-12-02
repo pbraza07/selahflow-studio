@@ -6,6 +6,7 @@ import ts from 'typescript';
 import {PGlite} from '@electric-sql/pglite';
 import {weeklyMembershipWindow,weeklyMonthCredits,validateWeeklySessions,assertWeeklyMembershipBooking,membershipBookingActive} from '../server/membership-weekly.mjs';
 import {applyManualPeriod} from '../server/manual-membership-period.mjs';
+import {refreshMemberPeriod} from '../server/membership-periods.mjs';
 import {confirmBooking} from '../server/booking-approvals.mjs';
 import {recordMembershipPaidPeriod} from '../server/stripe-checkout.mjs';
 import {changeAppointmentStatus} from '../server/appointment-membership-usage.mjs';
@@ -216,5 +217,43 @@ test('manual session recording debits the original override month even when the 
  const archives=(await pg.query('SELECT sessions_used,period_start FROM membership_credit_periods WHERE membership_id=$1',[id])).rows;assert.equal(archives.length,1);assert.equal(archives[0].sessions_used,1);assert.equal(new Date(archives[0].period_start).getUTCHours(),18);
  assert.notEqual((await post({action:'recordSession',id,appointmentId:'current-completed'})).status,200);
  assert.equal((await pg.query("SELECT count(*)::int n FROM membership_session_ledger WHERE membership_id=$1 AND event_type='session_used'",[id])).rows[0].n,1);
+ }finally{await pg.close();}
+});
+
+test('weekly attendance outside the current period posts once to the period of the appointment without an override',async()=>{
+ const {pg,db}=await fixture();try{
+  const today=new Intl.DateTimeFormat('en-CA',{timeZone:'America/New_York',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
+  const anchor=new Date(today+'T12:00:00Z');anchor.setUTCDate(1);anchor.setUTCMonth(anchor.getUTCMonth()-2);
+  const enrollment={...member,initial_paid_at:anchor.toISOString()};
+  const prior=weeklyMembershipWindow(enrollment,anchor.toISOString().slice(0,10));
+  const current=weeklyMembershipWindow(enrollment,today);
+  const upcoming=weeklyMembershipWindow(enrollment,current.monthEnd);
+  const startAt=date=>date+'T12:00:00Z';
+  await pg.query("UPDATE customer_memberships SET weekly_limit_override=false,initial_paid_at=$1,credit_period_start=$2,credit_period_end=$3,paid_through=$4,sessions_included=$5,sessions_used=0 WHERE id='member'",
+   [anchor.toISOString(),startAt(current.monthStart),startAt(current.monthEnd),new Date(Date.now()+400*86400000).toISOString(),current.weeks]);
+  const attendance=async(id,date)=>{
+   await pg.query("INSERT INTO appointments(id,owner,date,staff,start,duration,status,data) VALUES($1,'owner',$2,'coach',600,30,'Confirmed',$3)",
+    [id,date,JSON.stringify({memberNumber:'MM010190',serviceIds:['training'],membershipCovered:true})]);
+   const mark=()=>changeAppointmentStatus(db,{owner:'owner',appointmentId:id,status:'Checked in',eventId:id+'-event',ledgerId:id+'-ledger',createdAt:new Date().toISOString()});
+   await db.query('BEGIN');
+   assert.equal((await mark()).membershipDeducted,true);
+   assert.equal((await mark()).alreadyProcessed,true);
+   await db.query('COMMIT');
+  };
+  await attendance('late-ordinary',prior.monthStart);
+  await attendance('early-ordinary',upcoming.monthStart);
+  const creditRows=(await pg.query("SELECT appointment_id,usage_period_start,next_period_debit FROM membership_session_ledger WHERE membership_id='member' ORDER BY appointment_id")).rows;
+  assert.deepEqual(creditRows.map(r=>[r.appointment_id,new Date(r.usage_period_start).toISOString().slice(0,10),r.next_period_debit]),
+   [['early-ordinary',upcoming.monthStart,true],['late-ordinary',prior.monthStart,false]]);
+  const currentRow=()=>pg.query("SELECT * FROM customer_memberships WHERE id='member'").then(r=>r.rows[0]);
+  assert.equal((await currentRow()).sessions_used,0);
+  const archivedUsed=()=>pg.query("SELECT sessions_used FROM membership_credit_periods WHERE membership_id='member' AND period_start=$1",[startAt(prior.monthStart)]).then(r=>r.rows[0].sessions_used);
+  assert.equal(await archivedUsed(),1);
+  await pg.query("UPDATE appointments SET status='Cancelled' WHERE id='late-ordinary'");
+  assert.equal(await archivedUsed(),0);
+  assert.equal((await currentRow()).sessions_used,0);
+  const rolled=await refreshMemberPeriod(db,await currentRow(),new Date(startAt(upcoming.monthStart)));
+  assert.equal(rolled.sessions_used,1);
+  assert.equal((await currentRow()).sessions_used,1);
  }finally{await pg.close();}
 });
