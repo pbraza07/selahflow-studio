@@ -1,3 +1,9 @@
+# v1.3.259 release handoff — Use carried credits before renewal
+
+Release source: v1.3.259
+
+Owners can select the number of unused credits to carry. Carried credits cover eligible bookings in the immediately following membership month before renewal. Pending bookings reserve credits, cancellations release them, and check-in records a single debit for the correct month. Booking details suppress payment and renewal copy when a carryover credit applies. Membership cards show period attendance, and migration 113 records provably missing deductions for membership-covered attended bookings with capacity in the matching period.
+
 # v1.3.258 release handoff — Membership credits and attendance
 
 Release source: v1.3.258

@@ -31,7 +31,7 @@ export type Visit={membershipCredits?:{plan:string;periodStart:string|null;scope
  answers?:Answer[];originalAnswers?:Answer[];customerName?:string;customerEmail?:string;customerPhone?:string;customerMemberNumber?:string;dateOfBirth?:string;firstName?:string;lastName?:string;
  originalSubmission?:{customerName:string;customerEmail:string;customerPhone:string;customAnswers?:Record<string,string|boolean>}|null;submittedAt?:string|null;policyAccepted?:boolean;policyAcceptedAt?:string|null;
 };
-type Client={currentQuestions?:Answer[];cardPayments?:CardPayments;balances?:{id:string;name:string;status:string;used:number;left:number;total:number;recurring:boolean;attendance?:MembershipAttendance;stripeBilling?:boolean;billingAmount?:number;billingInterval?:string;billingIntervalCount?:number;weeklySessions?:number|null;weeklyOverride?:boolean;carryCreditCount?:number;carryCredit?:boolean;periodEnd?:string;nextDate:string|null;nextTotal:number|null}[];enrollmentIds?:string[];paymentEmails?:number;membershipCoupons?:(ClientCoupon&{membershipId:string;planName:string})[];idUsesSequence?:boolean;
+type Client={currentQuestions?:Answer[];cardPayments?:CardPayments;balances?:{id:string;name:string;status:string;used:number;left:number;total:number;recurring:boolean;attendance?:MembershipAttendance;periodAttended?:number|null;stripeBilling?:boolean;billingAmount?:number;billingInterval?:string;billingIntervalCount?:number;weeklySessions?:number|null;weeklyOverride?:boolean;carryCreditCount?:number;carryCredit?:boolean;periodEnd?:string;nextDate:string|null;nextTotal:number|null}[];enrollmentIds?:string[];paymentEmails?:number;membershipCoupons?:(ClientCoupon&{membershipId:string;planName:string})[];idUsesSequence?:boolean;
  membershipBadge?:MembershipBadgeDesign|null;memberNumber?:string;membershipName?:string;membershipStatus?:string;membershipAnswers?:Answer[];membershipDetails?:MembershipDetails;membershipRegistration?:{name:string;firstName:string;lastName:string;email:string;phone:string;dateOfBirth:string;memberNumber:string};dateOfBirth?:string;
  id:string;firstName?:string;lastName?:string;editToken?:string;previousMemberNumbers?:string[];profileUpdatedAt?:string;name:string;email:string;phone:string;bookedSessions:number;attendedSessions:number;
  attendanceDays:string[];serviceTypes:string[];serviceNames:string[];latestDate:string;history:Visit[];notes?:string;importColumns?:Record<string,string|boolean>;registrationAnswers?:Record<string,string|boolean>;registrationFieldLabels?:Record<string,string>;managed?:boolean;firstBooking?:Visit|null;latestBookingAnswers?:Answer[];
@@ -40,7 +40,7 @@ const humanDate=(date:string)=>date?new Date(date+'T12:00:00Z').toLocaleDateStri
  {month:'short',day:'numeric',year:'numeric',timeZone:'UTC'}):'—';
 function MembershipCreditBreakdown({attendance}:{attendance:MembershipAttendance}){
  const {attended,noShows,other,balanceDifference}=attendance;
- return <small>{attended} attended · {noShows} no-show{noShows===1?'':'s'}
+ return <small>{attended} attended with a credit · {noShows} no-show{noShows===1?'':'s'}
   {other>0&&<> · {other} other booking or unlinked credit{other===1?'':'s'}</>}
   {balanceDifference!==0&&<> · {Math.abs(balanceDifference)} {balanceDifference>0?'additional credits in balance':'more linked credits than balance'}</>}
  </small>;
@@ -359,6 +359,7 @@ export default function OwnerClientDirectory({onBook,slug,onOpenPayments,onAtten
     {c.balances?.map(plan=><section className="sf-client-card-balance" key={plan.id} aria-label={plan.name+' session balance'}>
      <header><strong translate="no">{plan.name}</strong><span>{plan.status.replaceAll('_',' ')}</span></header>
      <dl>{[[plan.recurring?'Credits used this period':'Package credits used',plan.used],['Credits left',plan.left],[plan.recurring?'Period total':'Package total',plan.total]].map(([label,count])=><div key={label}><dt>{label}</dt><dd>{count}</dd></div>)}</dl>
+     {plan.periodAttended!=null&&<small>{plan.periodAttended} attended this period</small>}
      {plan.attendance&&<MembershipCreditBreakdown attendance={plan.attendance}/>}
      {plan.stripeBilling&&<ClientMembershipBilling id={plan.id} amount={plan.billingAmount||0} interval={plan.billingInterval||''} intervalCount={plan.billingIntervalCount||1}/>}
      {plan.nextDate&&<small>Next period · {humanDate(plan.nextDate)} · {plan.nextTotal} sessions on renewal</small>}

@@ -111,7 +111,12 @@ async function directory(owner:string,db:{query:(sql:string,values:unknown[])=>P
   }
   const enrollments=members.filter((m:any)=>belongsToClient(m,c));
   (c as any).currentQuestions=currentProfileQuestions({...c,membershipAnswerSources:enrollments.map((m:any)=>({at:m.created_at,rows:memberData(m,c).membershipAnswers}))},fields);
-  (c as any).balances=enrollments.map((m:any)=>({...balances.get(m.id)!,stripeBilling:!!m.stripe_subscription_id&&!!m.stripe_customer_id&&m.billing_type==='membership',billingAmount:Number(m.renewal_invoice_cents??m.price_cents)||0,billingInterval:m.stripe_interval_unit||m.interval_unit,billingIntervalCount:Number(m.stripe_interval_count)||1,weeklySessions:m.weekly_sessions,weeklyOverride:m.weekly_limit_override,carryCreditCount:m.carry_sessions_out,carryCredit:m.carry_credit_out}));
+  (c as any).balances=enrollments.map((m:any)=>({...balances.get(m.id)!,periodAttended:(()=>{
+    const balance=balances.get(m.id)!;
+    if(!balance.recurring||!balance.periodStart||!balance.periodEnd)return null;
+    const start=new Date(balance.periodStart).toISOString().slice(0,10),end=balance.periodEnd.slice(0,10);
+    return c.history.filter((visit:{date:string;attended:boolean;sample?:boolean})=>visit.attended&&!visit.sample&&visit.date>=start&&visit.date<end).length;
+   })(),stripeBilling:!!m.stripe_subscription_id&&!!m.stripe_customer_id&&m.billing_type==='membership',billingAmount:Number(m.renewal_invoice_cents??m.price_cents)||0,billingInterval:m.stripe_interval_unit||m.interval_unit,billingIntervalCount:Number(m.stripe_interval_count)||1,weeklySessions:m.weekly_sessions,weeklyOverride:m.weekly_limit_override,carryCreditCount:m.carry_sessions_out,carryCredit:m.carry_credit_out}));
   (c as any).enrollmentIds=enrollments.map((m:any)=>m.id);
   (c as any).paymentEmails=enrollments.reduce((sum:number,m:any)=>sum+Number(m.emails_submitted||0),0);
   (c as any).membershipCoupons=enrollments

@@ -77,7 +77,7 @@ export async function POST(req:Request){
   const raw=await req.text();if(raw.length>8000)throw Error('Request too large.');
   const input=JSON.parse(raw);
   if(input.nextPeriod===true)throw Error('Refresh the form and choose credit carryover on the player card.');
-  if(input.action==='setCreditCarryover')return Response.json(await setMembershipCarryover(pool,{owner,businessId:business.id,id:input.id,enabled:input.enabled,periodEnd:input.periodEnd}),{headers});
+  if(input.action==='setCreditCarryover')return Response.json(await setMembershipCarryover(pool,{owner,businessId:business.id,id:input.id,enabled:input.enabled,count:input.count,periodEnd:input.periodEnd}),{headers});
   if(input.action==='redeemVisitReward'){
    const client=await pool.connect();
    try{
