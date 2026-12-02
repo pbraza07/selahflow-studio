@@ -4,6 +4,8 @@ Release source: v1.3.265
 
 Owners can dismiss membership request and card update alerts from the bell. Migration 119 stores dismissal on the source record, while approval and payment records remain available.
 
+Verified LIVE in production December 2, 2026 at 2:07:56 PM Eastern via PR #225, application commit 38cca514f8cc6e9c374c4243aaa065a58a73066f, and Render deploy dep-dc86o7lg1s2s73clm2rg. Render reported database migrations ready. Health reported v1.3.265 and a signed-out dismissal request returned HTTP 403. TypeScript, production build, eight focused tests and a rendered bell interaction check passed. The full suite passed 836 of 851 tests with the same 15 failures as v1.3.264. Alert dismissal was exercised locally with synthetic records.
+
 # v1.3.264 release handoff — Weekly Schedule and client note history
 
 Release source: v1.3.264
