@@ -4,6 +4,8 @@ Release source: v1.3.262
 
 Pausing stops recurring collection and keeps the existing credit balance usable through the current paid cycle. Bookings, approvals and attendance honor the frozen cutoff and remaining balance. New periods do not issue credits while paused, even if a delayed payment webhook records a receipt. Migration 116 also sets the cutoff for existing paused memberships.
 
+Verified LIVE in production December 2, 2026 at 12:47:45 PM Eastern via PR #222, application commit f5d518e2c7ee6aa467e07d208c5cd965e960bcff, and Render deploy dep-dc85il0ae00c7393s250. Render reported database migrations ready. Production reported v1.3.262 and the unauthenticated membership billing route returned HTTP 401. TypeScript, production build, and focused pause, booking and credit tests passed. The full suite passed 834 of 849 tests with the same 15 failures as v1.3.261. No live customer subscription was changed for verification.
+
 # v1.3.261 release handoff — Pause and resume memberships
 
 Release source: v1.3.261
