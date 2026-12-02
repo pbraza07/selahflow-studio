@@ -4,6 +4,8 @@ Release source: v1.3.260
 
 The covered-attendance repair accounts for legacy ledger entries that predate stored usage periods. A legacy debit counts when both its posting date and its visit fall in the same membership period.
 
+Verified LIVE in production on December 2, 2026 via PR #220, application commit a7dce238dc1c5a321ea4e54a9624b1279c120355, and Render deploy dep-dc83pe9srm7s73avrhkg. Render reported the migration complete. TypeScript, production build, and focused tests passed. The full suite for v1.3.259 found 15 previously observed failures and a badge test expectation updated and verified in this release. The specific client record remains unverified.
+
 # v1.3.259 release handoff — Use carried credits before renewal
 
 Release source: v1.3.259
