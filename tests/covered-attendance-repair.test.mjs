@@ -3,12 +3,12 @@ import assert from 'node:assert/strict';
 import {readdir,readFile} from 'node:fs/promises';
 import {PGlite} from '@electric-sql/pglite';
 
-test('repairs a covered ninth visit in the right period and leaves paid and unverified visits alone',async()=>{
+for(const legacy of [false,true])test('repairs a covered ninth visit with '+(legacy?'legacy':'period-stamped')+' debits and leaves paid and unverified visits alone',async()=>{
  const db=new PGlite();
  try{
   const dir=new URL('../migrations/',import.meta.url);
-  const repair='113_reconcile_covered_attendance.sql';
-  for(const file of (await readdir(dir)).filter(name=>name.endsWith('.sql')&&name!==repair).sort())
+  const repair=legacy?'114_reconcile_legacy_attendance.sql':'113_reconcile_covered_attendance.sql';
+  for(const file of (await readdir(dir)).filter(name=>name.endsWith('.sql')&&!/^11[34]_/.test(name)).sort())
    await db.exec(await readFile(new URL(file,dir),'utf8'));
   await db.exec(`
    INSERT INTO users(id,email,password_hash) VALUES('owner','owner@example.test','test');
@@ -29,6 +29,7 @@ test('repairs a covered ninth visit in the right period and leaves paid and unve
    await add(id);
    await db.query("INSERT INTO membership_session_ledger(id,business_id,membership_id,appointment_id,event_type,session_delta) VALUES($1,'business','member',$1,'session_used',-1)",[id]);
   }
+  if(legacy)await db.exec("UPDATE membership_session_ledger SET usage_period_start=NULL,created_at='2030-11-05T17:00Z' WHERE id LIKE 'recorded-%'");
   await add('unrecorded');
   await add('prior-period','2030-10-20',{},'Attended');
   await add('separately-paid','2030-11-06');
@@ -38,6 +39,11 @@ test('repairs a covered ninth visit in the right period and leaves paid and unve
 
   const migration=await readFile(new URL(repair,dir),'utf8');
   const run=()=>db.exec('BEGIN;'+migration+'COMMIT;');
+  if(legacy){
+   const first=await readFile(new URL('113_reconcile_covered_attendance.sql',dir),'utf8');
+   await db.exec('BEGIN;'+first+'COMMIT;');
+   assert.equal((await db.query("SELECT sessions_used FROM customer_memberships WHERE id='member'")).rows[0].sessions_used,8);
+  }
   await run();await run();
   const used=()=>db.query("SELECT sessions_used FROM customer_memberships WHERE id='member'").then(r=>r.rows[0].sessions_used);
   assert.equal(await used(),9);

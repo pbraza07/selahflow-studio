@@ -142,5 +142,5 @@ test('Overview, Clients and Members all render the same badge with live remainin
  assert.match(members,/sessionsIncluded=\{m\.sessions_included\}/);
  assert.match(api,/applyManualPeriod\(client/);
  assert.match(api,/COUNT\(\*\)::int AS recorded_sessions/);
- assert.match(helper,/if\(remaining<=0&&!member.weekly_sessions\)return \{deducted:false/);
+ assert.match(helper,/if\(remaining<=0&&!member.weekly_sessions&&!carriedMonth\)return \{deducted:false/);
 });
