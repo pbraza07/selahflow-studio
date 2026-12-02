@@ -1,3 +1,9 @@
+# v1.3.262 release handoff — Keep paid credits during a membership pause
+
+Release source: v1.3.262
+
+Pausing stops recurring collection and keeps the existing credit balance usable through the current paid cycle. Bookings, approvals and attendance honor the frozen cutoff and remaining balance. New periods do not issue credits while paused, even if a delayed payment webhook records a receipt. Migration 116 also sets the cutoff for existing paused memberships.
+
 # v1.3.261 release handoff — Pause and resume memberships
 
 Release source: v1.3.261

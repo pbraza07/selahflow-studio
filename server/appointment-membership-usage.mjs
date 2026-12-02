@@ -1,5 +1,5 @@
 import {sharedService,sharesServiceTime,serviceRemaining} from './shared-service-capacity.mjs';
-import {assertWeeklyMembershipBooking,recordNonCurrentWeeklyUsage,isCarriedMembershipMonth,usesBookingCarryover} from './membership-weekly.mjs';
+import {assertWeeklyMembershipBooking,recordNonCurrentWeeklyUsage,isCarriedMembershipMonth,pausedMembershipCoversDate,usesBookingCarryover} from './membership-weekly.mjs';
 import {businessDate,refreshMemberPeriod} from './membership-periods.mjs';
 import {membershipAllows} from './membership-eligibility.mjs';
 import {selectedSession,bookedSessionCount,overlaps,appointmentData as storedAppointmentData} from './session-scheduling.mjs';
@@ -26,19 +26,18 @@ export async function debitAppointmentMembershipSession(client,{owner,memberNumb
  );
  const prior=(await client.query("SELECT l.membership_id FROM membership_session_ledger l JOIN businesses b ON b.id=l.business_id WHERE b.owner_id=$1 AND l.appointment_id=$2 AND l.event_type='session_used' LIMIT 1",[owner,appointmentId])).rows[0];
  let member=prior?result.rows.find(m=>m.id===prior.membership_id):result.rows.find(m=>m.status==='active')||result.rows[0];
- if(member?.status==='paused'){
-  const visit=(await client.query('SELECT data FROM appointments WHERE owner=$1 AND id=$2',[owner,appointmentId])).rows[0];
-  if(storedAppointmentData(visit).membershipCovered===true)throw Error('Resume this membership before recording attendance for a covered booking.');
- }
  if(member)member=await refreshMemberPeriod(client,member);
  if(prior)return {deducted:false,alreadyDeducted:true,memberFound:!!member,active:member?.status==='active',remaining:member?Math.max(0,Number(member.sessions_included)-Number(member.sessions_used)):null};
  if(!member)return {deducted:false,alreadyDeducted:false,memberFound:false,remaining:null};
  const visit=(await client.query('SELECT data,date FROM appointments WHERE owner=$1 AND id=$2',[owner,appointmentId])).rows[0];
  const details=storedAppointmentData(visit);
+ const pausedCoverage=pausedMembershipCoversDate(member,visit?.date);
+ if(member.status==='paused'&&!pausedCoverage&&details.membershipCovered===true)
+  throw Error('The paid credit cycle has ended. Resume the membership before using credits in another cycle.');
  const carriedMonth=isCarriedMembershipMonth(member,visit?.date);
  if(carriedMonth&&details.membershipCovered!==true)return {deducted:false,alreadyDeducted:false,memberFound:true,remaining:null};
  const carryover=usesBookingCarryover(member,visit?.date);
- if(member.status!=='active'&&!carryover)return {deducted:false,alreadyDeducted:false,memberFound:true,active:false,remaining:null};
+ if(member.status!=='active'&&!carryover&&!pausedCoverage)return {deducted:false,alreadyDeducted:false,memberFound:true,active:false,remaining:null};
  let monthlyAllocation=null;
  const remaining=Number(member.sessions_included)-Number(member.sessions_used);
  if(member.billing_type==='package'&&member.paid_through&&visit?.date>=businessDate(member.paid_through))return {deducted:false,alreadyDeducted:false,memberFound:true,active:false,remaining:null};
@@ -46,14 +45,14 @@ export async function debitAppointmentMembershipSession(client,{owner,memberNumb
   if(details.membershipCovered===true)throw Error('Membership no longer covers this appointment. Review its membership plan eligibility before recording attendance.');
   return {deducted:false,alreadyDeducted:false,memberFound:true,remaining:null,ineligible:true};
  }
- if(member.weekly_sessions||carriedMonth){
+ if(member.weekly_sessions||carriedMonth||pausedCoverage){
   if(!visit)throw Error('Appointment unavailable.');
   const current=visit.date>=new Date(member.credit_period_start).toISOString().slice(0,10)&&visit.date<new Date(member.credit_period_end).toISOString().slice(0,10);
   monthlyAllocation=(await assertWeeklyMembershipBooking(client,{
    owner,memberNumber:number,membershipId:member.id,date:visit.date,weeklyOverride,
    excludeIds:[appointmentId],existingAppointmentId:appointmentId,allocateMonth:!current
   })).monthlyAllocation;
-  if(!current&&!monthlyAllocation)throw Error('The credit period for this appointment is unavailable.');
+  if(!current&&!pausedCoverage&&!monthlyAllocation)throw Error('The credit period for this appointment is unavailable.');
  }
  if(remaining<=0&&!member.weekly_sessions&&!carriedMonth)return {deducted:false,alreadyDeducted:false,memberFound:true,active:false,exhausted:true,remaining:0};
  const inserted=await client.query(

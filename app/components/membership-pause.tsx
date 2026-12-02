@@ -2,18 +2,20 @@
 
 import {useRef,useState} from 'react';
 
-export default function MembershipPause({id,paused,stripeBilling}:{id:string;paused:boolean;stripeBilling:boolean}){
+export default function MembershipPause({id,paused,stripeBilling,creditsUntil}:{id:string;paused:boolean;stripeBilling:boolean;creditsUntil?:string|null}){
  const [busy,setBusy]=useState(false);
  const [feedback,setFeedback]=useState('');
  const [error,setError]=useState(false);
  const request=useRef<{action:string;id:string}|null>(null);
+ const creditEnd=creditsUntil?new Date(creditsUntil):null;
+ const creditEndLabel=creditEnd&&creditEnd>new Date()?creditEnd.toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric',timeZone:'America/New_York'}):null;
  const action=paused?'resume':'pause';
  async function change(){
   const prompt=paused
    ? stripeBilling
     ? 'Resume this membership? Stripe will restart collection on the existing billing schedule. Access returns for a paid period.'
     : 'Resume this membership? Access returns for a paid period. You can record the next payment if the prior period ended.'
-   : 'Pause this membership? Membership access and automatic payments will stop. Existing bookings and payment history stay on file.';
+   : 'Pause this membership? Automatic payments stop now. Remaining credits stay available until the current paid cycle ends. New credits are on hold until you resume.';
   if(busy||!window.confirm(prompt))return;
   if(request.current?.action!==action)request.current={action,id:crypto.randomUUID()};
   setBusy(true);setFeedback('');setError(false);
@@ -30,7 +32,7 @@ export default function MembershipPause({id,paused,stripeBilling}:{id:string;pau
  }
  return <div>
   <button type="button" className="outline" disabled={busy} onClick={()=>void change()}>{busy?(paused?'Resuming…':'Pausing…'):(paused?'Resume membership':'Pause membership')}</button>
-  {paused&&!feedback&&<small>Membership access and recurring collection are paused.</small>}
+  {paused&&<small>{creditEndLabel?'Billing paused. Remaining credits expire '+creditEndLabel+'.':'Billing paused. The paid credit cycle has ended.'}</small>}
   {feedback&&<small role={error?'alert':'status'}>{feedback}</small>}
  </div>;
 }

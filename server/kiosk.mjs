@@ -1,6 +1,7 @@
 import {publicBookingServiceSummary} from './public-booking-service.mjs';
 import {ATTENDANCE_WINDOW_MS,checkInWindow} from './attendance-window.mjs';
 import {randomBytes,randomUUID} from 'node:crypto';
+import {pausedMembershipCreditOpen} from './member-badge-state.mjs';
 import {tokenHash} from './security.mjs';
 import {changeAppointmentStatus} from './appointment-membership-usage.mjs';
 import {loadOwnerMemberRoster,ownerAppointmentMember} from './owner-appointment-members.mjs';
@@ -54,7 +55,7 @@ export async function kioskMemberStatus(db,ctx,input){
  const id=kioskIdentity('memberNumber',input.value);await kioskLimit(db,ctx.device_id,'member',id);
  const roster=await loadOwnerMemberRoster(db,ctx.owner_id);if(!roster.some(r=>r.member_number===id))throw Error('Member ID was not found. Check the ID or ask staff.');
  const members=(await db.query('SELECT m.*,p.name AS plan_name FROM customer_memberships m JOIN membership_plans p ON p.id=m.plan_id WHERE m.business_id=$1 AND m.member_number=$2 FOR UPDATE OF m',[ctx.id,id])).rows;
- const plans=[];for(const member of members){const fresh=await refreshMemberPeriod(db,member);plans.push({name:member.plan_name,status:fresh.status,included:fresh.sessions_included,used:fresh.sessions_used,remaining:Math.max(0,fresh.sessions_included-fresh.sessions_used),paidThrough:fresh.paid_through});}
+ const plans=[];for(const member of members){const fresh=await refreshMemberPeriod(db,member);plans.push({name:member.plan_name,status:fresh.status,included:fresh.sessions_included,used:fresh.sessions_used,remaining:fresh.status==='paused'&&!pausedMembershipCreditOpen(fresh)?0:Math.max(0,fresh.sessions_included-fresh.sessions_used),paidThrough:fresh.paid_through});}
  const names=roster.filter(r=>r.member_number===id).map(r=>String(r.name).trim().toLowerCase());
  const rows=(await db.query("SELECT id,date,start,duration,status,data FROM appointments WHERE owner=$1 AND (data::jsonb->>'memberNumber'=$2 OR lower(trim(data::jsonb->>'name'))=ANY($3::text[])) ORDER BY date DESC,start DESC LIMIT 5000",[ctx.owner_id,id,names])).rows.filter(a=>!kioskObject(a.data).sample&&ownerAppointmentMember(kioskObject(a.data),roster).memberNumber===id);
  const now=new Date(),zone=kioskTimezone(ctx.config),day=kioskDay(now,zone);

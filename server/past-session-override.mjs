@@ -1,5 +1,6 @@
 import {easternClock,appointmentData} from './session-scheduling.mjs';
 import {refreshMemberPeriod} from './membership-periods.mjs';
+import {pausedMembershipCoversDate} from './membership-weekly.mjs';
 import {hasUsableMembership} from './member-badge-state.mjs';
 import {membershipAllows} from './membership-eligibility.mjs';
 import {loadOwnerMemberRoster,ownerAppointmentMember} from './owner-appointment-members.mjs';
@@ -51,6 +52,7 @@ export async function applyPastMemberCredit(db,{owner,businessId,id,appointmentI
  const prior=(await db.query("SELECT membership_id FROM membership_session_ledger WHERE business_id=$1 AND appointment_id=$2 AND event_type='session_used'",[businessId,appointmentId])).rows[0];
  if(prior){if(prior.membership_id!==id)throw Error('A different membership already paid for this visit.');return {ok:true,alreadyDeducted:true};}
  member=await refreshMemberPeriod(db,member);
+ if(member.status==='paused'&&!pausedMembershipCoversDate(member,visit.date))throw Error('This visit is outside the paused membership’s paid credit cycle.');
  if(!member.initial_paid_at||!hasUsableMembership(member))throw Error('An active, paid membership with remaining sessions is required.');
  if(data.membershipCreditAllowed===false||!membershipAllows(member.credit_eligibility,{serviceIds:data.serviceIds||[],sessionId:data.sessionId,seriesId}))throw Error('This membership does not cover the selected service or session.');
  const payment=(await db.query("SELECT 1 FROM booking_payments WHERE business_id=$1 AND booking_id=$2 AND status IN ('pending','paid')",[businessId,appointmentId])).rows.length;

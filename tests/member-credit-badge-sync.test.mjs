@@ -13,7 +13,7 @@ async function fixture(){
  CREATE TABLE membership_groups(id TEXT PRIMARY KEY,business_id TEXT NOT NULL,badge JSONB);
  CREATE TABLE membership_plans(id TEXT PRIMARY KEY,business_id TEXT NOT NULL,name TEXT,group_id TEXT,badge JSONB,credit_eligibility JSONB,weekly_sessions INTEGER);
  CREATE TABLE customer_memberships(id TEXT PRIMARY KEY,business_id TEXT NOT NULL REFERENCES businesses(id),plan_id TEXT NOT NULL REFERENCES membership_plans(id),
- member_number TEXT NOT NULL,customer_name TEXT,customer_email TEXT,date_of_birth DATE,status TEXT NOT NULL,
+ member_number TEXT NOT NULL,customer_name TEXT,customer_email TEXT,date_of_birth DATE,status TEXT NOT NULL,paused_credit_until TIMESTAMPTZ,
  sessions_included INTEGER NOT NULL,sessions_used INTEGER NOT NULL,updated_at TIMESTAMPTZ DEFAULT now());
  CREATE TABLE customer_booking_ids(id TEXT PRIMARY KEY,business_id TEXT NOT NULL REFERENCES businesses(id),
  first_name TEXT,last_name TEXT,email TEXT,date_of_birth DATE,member_number TEXT NOT NULL);

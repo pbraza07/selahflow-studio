@@ -252,7 +252,7 @@ export async function POST(req:Request){
     if(fromCalendar){
      const number=String(input.memberNumber||'').trim().toUpperCase();
      if(!number)throw Error('Enter the client’s member ID.');
-     const matches=(await client.query("SELECT m.id,p.name FROM customer_memberships m JOIN membership_plans p ON p.id=m.plan_id WHERE m.business_id=$1 AND m.member_number=$2 AND (m.status='active' OR EXISTS(SELECT 1 FROM membership_session_ledger l WHERE l.membership_id=m.id AND l.appointment_id=$3 AND l.event_type='session_used')) ORDER BY p.name,m.id",[business.id,number,String(input.appointmentId||'')])).rows;
+     const matches=(await client.query("SELECT m.id,p.name FROM customer_memberships m JOIN membership_plans p ON p.id=m.plan_id WHERE m.business_id=$1 AND m.member_number=$2 AND (m.status='active' OR (m.status='paused' AND m.paused_credit_until>now()) OR EXISTS(SELECT 1 FROM membership_session_ledger l WHERE l.membership_id=m.id AND l.appointment_id=$3 AND l.event_type='session_used')) ORDER BY p.name,m.id",[business.id,number,String(input.appointmentId||'')])).rows;
      if(!matches.length)throw Error('No active membership found for this member ID.');
      if(matches.length>1&&!enrollmentId){await client.query('COMMIT');return Response.json({plans:matches},{headers});}
      enrollmentId=enrollmentId||matches[0].id;
@@ -368,11 +368,13 @@ export async function POST(req:Request){
    const id=String(input.id||''),planId=String(input.planId||'');
    const plan=(await pool.query('SELECT id,sessions_included FROM membership_plans WHERE business_id=$1 AND id=$2',[business.id,planId])).rows[0];
    if(!plan)throw Error('Choose a valid membership package.');
-   const member=(await pool.query('SELECT id,sessions_used FROM customer_memberships WHERE business_id=$1 AND id=$2',[business.id,id])).rows[0];
+   const member=(await pool.query('SELECT id,sessions_used,status FROM customer_memberships WHERE business_id=$1 AND id=$2',[business.id,id])).rows[0];
    if(!member)throw Error('Member not found.');
+   if(member.status==='paused')throw Error('Resume the membership before changing its credit allocation.');
    const used=Number(input.sessionsUsed),included=Number(input.sessionsIncluded);
    if(!Number.isInteger(used)||!Number.isInteger(included)||used<0||included<0||included>100000||used>included)throw Error('Enter valid sessions used and included.');
-   await pool.query('UPDATE customer_memberships SET plan_id=$1,sessions_used=$2,sessions_included=$3,updated_at=now() WHERE business_id=$4 AND id=$5',[planId,used,included,business.id,id]);
+   const updated=await pool.query("UPDATE customer_memberships SET plan_id=$1,sessions_used=$2,sessions_included=$3,updated_at=now() WHERE business_id=$4 AND id=$5 AND status<>'paused' RETURNING id",[planId,used,included,business.id,id]);
+   if(!updated.rowCount)throw Error('Membership changed. Refresh before editing credits.');
    return Response.json({ok:true},{headers});
   }
   if(input.action==='connect'){
