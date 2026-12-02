@@ -13,3 +13,13 @@ test('inactive enrollments have zero available and packages do not renew',()=>{
  const result=clientCardBalance({...member,billing_type:'package',status:'pending_payment'});
  assert.deepEqual([result.left,result.total,result.nextDate,result.nextTotal],[0,10,null,null]);
 });
+
+test('the rollover balance includes pre-applied credits for the new period only',()=>{
+ const debits=[
+  {next_period_debit:true,usage_period_start:'2026-02-01T12:00Z',session_delta:-1},
+  {next_period_debit:true,usage_period_start:'2026-03-01T12:00Z',session_delta:-1},
+  {next_period_debit:false,usage_period_start:'2026-01-01T12:00Z',session_delta:-1}
+ ];
+ const rolled=clientCardBalance(member,new Date('2026-02-02T12:00Z'),debits);
+ assert.deepEqual([rolled.used,rolled.left,rolled.total],[1,7,8]);
+});

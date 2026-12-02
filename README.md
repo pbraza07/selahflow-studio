@@ -1,3 +1,9 @@
+# v1.3.258 release handoff — Membership credits and attendance
+
+Release source: v1.3.258
+
+Clients displays all-time attendance separately from plan credits and shows which visits were charged. The balance breakdown uses the recorded credit period and includes no-shows, booking debits and differences from the stored balance. Legacy attendance labels count consistently in client history and reports. Manual visit recording rejects a duplicate debit across enrollments.
+
 # v1.3.257 release handoff — Processing fee in the booking selection summary
 
 Release source: v1.3.257

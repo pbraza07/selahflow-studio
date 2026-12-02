@@ -21,22 +21,31 @@ import {registrationFieldCatalog,filterRegistrationClients} from '../../server/c
 import {displayAnswer,dateOnly} from '../../server/client-registration-fields.mjs';
 
 type Answer={id:string;label:string;value:string|boolean;type?:string};
+type MembershipAttendance={attended:number;noShows:number;other:number;balanceDifference:number};
 type MembershipDetails={registeredAt?:string|null;paidThrough?:string|null;lastPaidAt?:string|null;interval?:string;priceCents?:number;sessionsIncluded?:number;sessionsUsed?:number};
 type FormField={id:string;label:string;type:string;options?:string[]};
 type ClientCoupon={code:string;discountAmountUSD:number;duration?:string};
-export type Visit={sample?:boolean;bookingRequest?:boolean;paymentEmailStatus?:string;paymentEmailAt?:string;coupon?:ClientCoupon|null;
+export type Visit={membershipCredits?:{plan:string;periodStart:string|null;scope:string}[];sample?:boolean;bookingRequest?:boolean;paymentEmailStatus?:string;paymentEmailAt?:string;coupon?:ClientCoupon|null;
  paymentTracking?:string;bookingTimeline?:{status:string;at:string|null}[];id:string;date:string;time:number;duration:number;serviceNames:string[];serviceTypes:string[];
  staff:string;status:string;attended:boolean;sessionType:string;quotedPrice:number;
  answers?:Answer[];originalAnswers?:Answer[];customerName?:string;customerEmail?:string;customerPhone?:string;customerMemberNumber?:string;dateOfBirth?:string;firstName?:string;lastName?:string;
  originalSubmission?:{customerName:string;customerEmail:string;customerPhone:string;customAnswers?:Record<string,string|boolean>}|null;submittedAt?:string|null;policyAccepted?:boolean;policyAcceptedAt?:string|null;
 };
-type Client={currentQuestions?:Answer[];cardPayments?:CardPayments;balances?:{id:string;name:string;status:string;used:number;left:number;total:number;recurring:boolean;stripeBilling?:boolean;billingAmount?:number;billingInterval?:string;billingIntervalCount?:number;weeklySessions?:number|null;weeklyOverride?:boolean;carryCreditCount?:number;carryCredit?:boolean;periodEnd?:string;nextDate:string|null;nextTotal:number|null}[];enrollmentIds?:string[];paymentEmails?:number;membershipCoupons?:(ClientCoupon&{membershipId:string;planName:string})[];idUsesSequence?:boolean;
+type Client={currentQuestions?:Answer[];cardPayments?:CardPayments;balances?:{id:string;name:string;status:string;used:number;left:number;total:number;recurring:boolean;attendance?:MembershipAttendance;stripeBilling?:boolean;billingAmount?:number;billingInterval?:string;billingIntervalCount?:number;weeklySessions?:number|null;weeklyOverride?:boolean;carryCreditCount?:number;carryCredit?:boolean;periodEnd?:string;nextDate:string|null;nextTotal:number|null}[];enrollmentIds?:string[];paymentEmails?:number;membershipCoupons?:(ClientCoupon&{membershipId:string;planName:string})[];idUsesSequence?:boolean;
  membershipBadge?:MembershipBadgeDesign|null;memberNumber?:string;membershipName?:string;membershipStatus?:string;membershipAnswers?:Answer[];membershipDetails?:MembershipDetails;membershipRegistration?:{name:string;firstName:string;lastName:string;email:string;phone:string;dateOfBirth:string;memberNumber:string};dateOfBirth?:string;
  id:string;firstName?:string;lastName?:string;editToken?:string;previousMemberNumbers?:string[];profileUpdatedAt?:string;name:string;email:string;phone:string;bookedSessions:number;attendedSessions:number;
  attendanceDays:string[];serviceTypes:string[];serviceNames:string[];latestDate:string;history:Visit[];notes?:string;importColumns?:Record<string,string|boolean>;registrationAnswers?:Record<string,string|boolean>;registrationFieldLabels?:Record<string,string>;managed?:boolean;firstBooking?:Visit|null;latestBookingAnswers?:Answer[];
 };
 const humanDate=(date:string)=>date?new Date(date+'T12:00:00Z').toLocaleDateString('en-US',
  {month:'short',day:'numeric',year:'numeric',timeZone:'UTC'}):'—';
+function MembershipCreditBreakdown({attendance}:{attendance:MembershipAttendance}){
+ const {attended,noShows,other,balanceDifference}=attendance;
+ return <small>{attended} attended · {noShows} no-show{noShows===1?'':'s'}
+  {other>0&&<> · {other} other booking or unlinked credit{other===1?'':'s'}</>}
+  {balanceDifference!==0&&<> · {Math.abs(balanceDifference)} {balanceDifference>0?'additional credits in balance':'more linked credits than balance'}</>}
+ </small>;
+}
+
 const money=(amount:number)=>new Intl.NumberFormat('en-US',{style:'currency',currency:'USD'}).format(amount||0);
 
 type SaveAttendance=(appointment:{id:string;name:string;weeklyOverride?:boolean},status:string)=>Promise<boolean|undefined>;
@@ -202,7 +211,7 @@ export default function OwnerClientDirectory({onBook,slug,onOpenPayments,onAtten
   </div>
   <div className="sf-clients-stats" aria-label="Client directory totals">
    <div><Users size={19}/><small>Clients in directory</small><strong>{clients.length}</strong></div>
-   <div><CheckCircle2 size={19}/><small>Sessions attended</small><strong>{totalAttended}</strong></div>
+   <div><CheckCircle2 size={19}/><small>Sessions attended (all time)</small><strong>{totalAttended}</strong></div>
   </div>
   {error&&<p role="alert" className="alert">{error}</p>}
   {actionError&&<p role="alert" className="alert">{actionError}</p>}
@@ -227,7 +236,7 @@ export default function OwnerClientDirectory({onBook,slug,onOpenPayments,onAtten
    <article className="sf-client-profile">
     <div className="sf-client-profile-heading"><span className="sf-client-avatar" aria-hidden="true">{selected.name.split(' ').map(p=>p[0]).join('').slice(0,2).toUpperCase()}</span>
      <div><h3 className="sf-client-name-membership"><span translate="no">{selected.name}</span><MembershipBadge memberNumber={selected.memberNumber} membershipName={selected.membershipName} membershipStatus={selected.membershipStatus} sessionsIncluded={selected.membershipDetails?.sessionsIncluded} sessionsUsed={selected.membershipDetails?.sessionsUsed} badge={selected.membershipBadge}/></h3><p><span translate="no">{selected.email||'No email recorded'}</span>{selected.phone?' · '+selected.phone:''}</p>
-      <span className="sf-client-profile-note">{selected.attendedSessions} sessions attended · {selected.paymentEmails??0} membership payment emails submitted</span></div>
+      <span className="sf-client-profile-note">{selected.attendedSessions} sessions attended (all time) · {selected.paymentEmails??0} membership payment emails submitted</span></div>
     </div>
     <section hidden={profileTab!=='Details'} className="sf-client-first-booking sf-client-registration-overview">
      <div className="sf-client-history-heading"><h3>Client information & registration</h3><small>Current client record, including original registration details when available</small></div>
@@ -265,7 +274,7 @@ export default function OwnerClientDirectory({onBook,slug,onOpenPayments,onAtten
       <div><small>Membership billing frequency</small><b>{selected.membershipDetails?.interval||'Not available'}</b></div>
       <div><small>Membership price</small><b>{selected.membershipDetails?.priceCents!==undefined?money(selected.membershipDetails.priceCents/100):'Not available'}</b></div>
       <div><small>Sessions included</small><b>{selected.membershipDetails?.sessionsIncluded??'Not available'}</b></div>
-      <div><small>Sessions used</small><b>{selected.membershipDetails?.sessionsUsed??'Not available'}</b></div>
+      <div><small>Membership credits used</small><b>{selected.membershipDetails?.sessionsUsed??'Not available'}</b></div>
       <div><small>Last payment confirmed</small><b>{selected.membershipDetails?.lastPaidAt?new Date(selected.membershipDetails.lastPaidAt).toLocaleString('en-US',{timeZone:'America/New_York'}):'Not yet recorded'}</b></div>
       <div><small>Paid through</small><b>{selected.membershipDetails?.paidThrough?humanDate(selected.membershipDetails.paidThrough):'Not yet recorded'}</b></div>
      </div>
@@ -285,9 +294,10 @@ export default function OwnerClientDirectory({onBook,slug,onOpenPayments,onAtten
      {selected.attendanceDays.length?<div className="sf-client-day-tags">{selected.attendanceDays.map(day=><time dateTime={day} key={day}>{humanDate(day)}</time>)}</div>:<p>Attendance is recorded when an appointment is marked <strong>Checked in</strong> or <strong>Completed</strong>.</p>}
     </div>
    </article>
-   {profileTab==='Membership'&&selected.balances?.filter(plan=>plan.stripeBilling).map(plan=><section className="sf-client-card-balance" key={plan.id}>
+   {profileTab==='Membership'&&selected.balances?.map(plan=><section className="sf-client-card-balance" key={plan.id}>
     <header><strong translate="no">{plan.name}</strong><span>{plan.left} / {plan.total} sessions remaining</span></header>
-    <ClientMembershipBilling id={plan.id} amount={plan.billingAmount||0} interval={plan.billingInterval||''} intervalCount={plan.billingIntervalCount||1}/>
+    {plan.attendance&&<MembershipCreditBreakdown attendance={plan.attendance}/>}
+    {plan.stripeBilling&&<ClientMembershipBilling id={plan.id} amount={plan.billingAmount||0} interval={plan.billingInterval||''} intervalCount={plan.billingIntervalCount||1}/>}
    </section>)}
    {profileTab==='Membership'&&(!!selected.enrollmentIds?.length||assignment)&&<OwnerMemberships prefill={assignment} key={selected.id} slug={slug} onOpenPayments={onOpenPayments} enrollmentIds={selected.enrollmentIds||[]}/>}
    {profileTab==='Membership'&&!selected.membershipName&&<p className="notice">No membership package is recorded for this client.</p>}
@@ -302,7 +312,9 @@ export default function OwnerClientDirectory({onBook,slug,onOpenPayments,onAtten
       <td><b>{humanDate(v.date)}</b><small>{timeLabel(v.time)} Eastern</small></td>
       <td>{v.serviceNames.join(', ')||'Unspecified'}</td><td>{v.serviceTypes.join(', ')||'Not categorized'}</td>
       <td>{v.sessionType}</td><td>{v.staff||'—'}</td>
-      <td><span className={'sf-client-visit-status '+(v.attended?'attended':v.status==='No-show'||v.status==='Cancelled'?'missed':'scheduled')}>{v.status}{v.attended?' · Attended':''}</span><details><summary>+ Booking timeline</summary>{v.paymentEmailStatus&&<p>Payment link email · {v.paymentEmailStatus.replaceAll('_',' ')}{v.paymentEmailAt&&' · '+new Date(v.paymentEmailAt).toLocaleString()}</p>}{v.bookingTimeline?.map((entry,i)=><p key={i}>{entry.status}{entry.at?' · '+new Date(entry.at).toLocaleString():''}</p>)}</details></td><td><span style={{color:v.paymentTracking==='completed'?'#167347':'#b42318',fontWeight:700}}>{v.paymentTracking==='completed'?'Completed':'Pending'}</span></td>
+      <td><span className={'sf-client-visit-status '+(v.attended?'attended':v.status==='No-show'||v.status==='Cancelled'?'missed':'scheduled')}>{v.status}{v.attended?' · Attended':''}</span>
+       {v.membershipCredits?.length?v.membershipCredits.map((credit,i)=><small key={i}>Credit used · {credit.plan}{credit.scope&&' · '+credit.scope}{credit.periodStart&&' ('+humanDate(credit.periodStart)+')'}</small>):v.attended&&selected.balances?.length?<small>No membership credit recorded</small>:null}
+       <details><summary>+ Booking timeline</summary>{v.paymentEmailStatus&&<p>Payment link email · {v.paymentEmailStatus.replaceAll('_',' ')}{v.paymentEmailAt&&' · '+new Date(v.paymentEmailAt).toLocaleString()}</p>}{v.bookingTimeline?.map((entry,i)=><p key={i}>{entry.status}{entry.at?' · '+new Date(entry.at).toLocaleString():''}</p>)}</details></td><td><span style={{color:v.paymentTracking==='completed'?'#167347':'#b42318',fontWeight:700}}>{v.paymentTracking==='completed'?'Completed':'Pending'}</span></td>
       <td>{money(v.quotedPrice)}</td>
      </tr>)}</tbody></SortableTable></div></ExpandableDetailsGroup>:<p className="sf-client-empty">No {attendedOnly?'attended':'recorded'} sessions to show.</p>}
    </section>
@@ -346,7 +358,8 @@ export default function OwnerClientDirectory({onBook,slug,onOpenPayments,onAtten
     }}/>
     {c.balances?.map(plan=><section className="sf-client-card-balance" key={plan.id} aria-label={plan.name+' session balance'}>
      <header><strong translate="no">{plan.name}</strong><span>{plan.status.replaceAll('_',' ')}</span></header>
-     <dl>{[['Used',plan.used],['Left',plan.left],[plan.recurring?'Period total':'Package total',plan.total]].map(([label,count])=><div key={label}><dt>{label}</dt><dd>{count}</dd></div>)}</dl>
+     <dl>{[[plan.recurring?'Credits used this period':'Package credits used',plan.used],['Credits left',plan.left],[plan.recurring?'Period total':'Package total',plan.total]].map(([label,count])=><div key={label}><dt>{label}</dt><dd>{count}</dd></div>)}</dl>
+     {plan.attendance&&<MembershipCreditBreakdown attendance={plan.attendance}/>}
      {plan.stripeBilling&&<ClientMembershipBilling id={plan.id} amount={plan.billingAmount||0} interval={plan.billingInterval||''} intervalCount={plan.billingIntervalCount||1}/>}
      {plan.nextDate&&<small>Next period · {humanDate(plan.nextDate)} · {plan.nextTotal} sessions on renewal</small>}
      {((plan.recurring&&!!plan.weeklySessions)||plan.weeklyOverride)&&<PlayerWeeklyOverride id={plan.id} checked={!!plan.weeklyOverride} onSaved={async enabled=>{
@@ -355,7 +368,7 @@ export default function OwnerClientDirectory({onBook,slug,onOpenPayments,onAtten
      }}/>}
      {plan.recurring&&plan.periodEnd&&['active','exhausted'].includes(plan.status)&&<CreditCarryover id={plan.id} count={plan.carryCreditCount} checked={!!plan.carryCredit} left={plan.left} periodEnd={plan.periodEnd} onSaved={()=>reload(true)}/>}
     </section>)}
-    <div className="sf-client-summary-metrics"><span><b>{c.bookedSessions}</b> sessions booked</span><span><b>{c.attendedSessions}</b> attended</span><span><b>{c.paymentEmails??0}</b> membership payment emails submitted</span></div>
+    <div className="sf-client-summary-metrics"><span><b>{c.bookedSessions}</b> sessions booked</span><span><b>{c.attendedSessions}</b> attended (all time)</span><span><b>{c.paymentEmails??0}</b> membership payment emails submitted</span></div>
     {!!c.currentQuestions?.length&&<p className="sf-client-booking-answer-preview">{c.currentQuestions.length} profile question{c.currentQuestions.length===1?'':'s'} answered · See full details</p>}
     <div className="sf-client-summary-types"><small>Service types</small><strong>{c.serviceTypes.join(' · ')||'Not categorized'}</strong></div>
     <p className="sf-client-last-visit"><CalendarDays size={14}/> Latest appointment: {humanDate(c.latestDate)}</p>

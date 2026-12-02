@@ -5,7 +5,7 @@ import {createHash} from 'node:crypto';
  * appointments count as attendance; a future/past confirmed booking is not proof
  * the customer attended. Grouping never uses a bare display name.
  */
-export const ATTENDED_STATUSES=new Set(['Checked in','Completed']);
+export const ATTENDED_STATUSES=new Set(['Checked in','Checked-in','Completed','Attended']);
 
 const clean=(value,max=250)=>typeof value==='string'?value.trim().slice(0,max):'';
 export function isAttended(status){return ATTENDED_STATUSES.has(status);}
@@ -162,14 +162,14 @@ export function buildClientDirectory(appointments,settings={},owner=''){
 export function clientWorkbookSheets(clients){
  const selected=Array.isArray(clients)?clients:[];
  const summary=[['Client','Email','Phone','Sessions booked','Sessions attended','Days attended','Service types','Latest appointment']];
- const visits=[['Client','Email','Activity date','Start time (Eastern)','Service used','Service type','Team member','Attendance status','Session kind','Quoted price ($)','Attended']];
+ const visits=[['Client','Email','Activity date','Start time (Eastern)','Service used','Service type','Team member','Attendance status','Session kind','Quoted price ($)','Attended','Membership credits charged to']];
  const attendance=[['Client','Email','Date attended','Services attended','Sessions attended']];
  const responses=[['Client','Email','Booking status','Activity date','Activity time','Booking question','Customer response','Original customer response']];
  const timeLabel=n=>((Math.floor(n/60)%12)||12)+':'+String(n%60).padStart(2,'0')+(n<720?' AM':' PM');
  for(const c of selected){
   summary.push([c.name,c.email,c.phone,c.bookedSessions,c.attendedSessions,c.attendanceDays.length,c.serviceTypes.join(', '),c.latestDate]);
   for(const v of c.history){visits.push([
-   c.name,c.email,v.date,timeLabel(v.time),v.serviceNames.join(', '),v.serviceTypes.join(', '),v.staff,v.status,v.sessionType,v.quotedPrice,v.attended?'Yes':'No'
+   c.name,c.email,v.date,timeLabel(v.time),v.serviceNames.join(', '),v.serviceTypes.join(', '),v.staff,v.status,v.sessionType,v.quotedPrice,v.attended?'Yes':'No',(v.membershipCredits||[]).map(credit=>[credit.plan,credit.periodStart].filter(Boolean).join(' · ')).join(', ')
   ]);
   if(v.policyAccepted)responses.push([c.name,c.email,v.status,v.date,timeLabel(v.time),'Booking policy consent','Accepted',v.originalSubmission?'Accepted':'']);
   for(const ans of v.answers||[]){
@@ -185,7 +185,7 @@ export function clientWorkbookSheets(clients){
  }
  const sheets=[
   {name:'Clients',title:'Client directory',rows:summary,widths:[29,35,21,19,19,17,34,22]},
-  {name:'Service History',title:'Client service history',rows:visits,widths:[27,33,19,22,34,27,26,23,25,18,15]},
+  {name:'Service History',title:'Client service history',rows:visits,widths:[27,33,19,22,34,27,26,23,25,18,15,33]},
   {name:'Attendance Days',title:'Verified attendance days',rows:attendance,widths:[27,33,21,42,21]},
   {name:'Booking Answers',title:'Customer submitted booking details',rows:responses,widths:[27,33,23,19,20,32,38,38]}
  ];

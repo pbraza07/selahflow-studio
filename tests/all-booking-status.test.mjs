@@ -1,3 +1,6 @@
+import {dateOnly,registrationAnswerRows} from '../server/client-registration-fields.mjs';
+import {clientCardBalance} from '../server/client-card-balance.mjs';
+import {loadMembershipAttendance,membershipAttendanceBreakdown} from '../server/membership-attendance.mjs';
 import {attachCardPayments} from '../server/client-card-payments.mjs';
 import {currentProfileQuestions} from '../server/current-profile-questions.mjs';
 import {createRoot} from 'react-dom/client';
@@ -63,8 +66,9 @@ test('actual clients GET is owner scoped, includes archived booking history, ded
   for(const [id,status,apt,name] of [['accepted','accepted','a','Alex'],['pending','pending',null,'Blair'],['declined','declined',null,'Casey']])await pg.query('INSERT INTO booking_requests(id,business_id,owner_id,date,start_minute,duration,staff_id,status,appointment_id,details,reviewer) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)',[id,'biz-owner-a','owner-a','2026-10-24',720,60,'coach',status,apt,JSON.stringify({...data(name),customerName:name,customerEmail:name.toLowerCase()+'@example.test',quotedPrice:67.5}),'owner']);
   const anchor=buildClientDirectory([appointment('a','Alex')],settings,'owner-a')[0].id;
   await pg.query('INSERT INTO business_client_profiles(id,owner,source_key,name,email,archived) VALUES($1,$2,$3,$4,$5,TRUE)',['archived-profile','owner-a',anchor,'Alex','alex@example.test']);
-  globalThis.__bookingStatusRoute={attachCardPayments,currentProfileQuestions,deletionErrorMessage,clientProfileEditToken,allBookingStatusRows,decorateBookingTimeline,buildClientDirectory,pendingBookingAsAppointment,applyClientProfiles,getPool:()=>({query:(sql,values)=>pg.query(sql,values)}),requireOwner:async req=>{const owner=req.headers.get('x-test-owner');if(!owner)throw Error('AUTH_REQUIRED');return owner;}};
-  let source=await readFile(new URL('../app/api/studio/clients/route.ts',import.meta.url),'utf8');source=source.replace(/^import .*;$/gm,'');source='const {attachCardPayments,currentProfileQuestions,deletionErrorMessage,clientProfileEditToken,allBookingStatusRows,decorateBookingTimeline,buildClientDirectory,pendingBookingAsAppointment,applyClientProfiles,getPool,requireOwner}=globalThis.__bookingStatusRoute;\n'+source;
+  const db={query:(sql,values)=>pg.query(sql,values),release(){}};
+  globalThis.__bookingStatusRoute={dateOnly,registrationAnswerRows,clientCardBalance,loadMembershipAttendance,membershipAttendanceBreakdown,attachCardPayments,currentProfileQuestions,deletionErrorMessage,clientProfileEditToken,allBookingStatusRows,decorateBookingTimeline,buildClientDirectory,pendingBookingAsAppointment,applyClientProfiles,getPool:()=>({...db,connect:async()=>db}),requireOwner:async req=>{const owner=req.headers.get('x-test-owner');if(!owner)throw Error('AUTH_REQUIRED');return owner;}};
+  let source=await readFile(new URL('../app/api/studio/clients/route.ts',import.meta.url),'utf8');source=source.replace(/^import .*;$/gm,'');source='const {dateOnly,registrationAnswerRows,clientCardBalance,loadMembershipAttendance,membershipAttendanceBreakdown,attachCardPayments,currentProfileQuestions,deletionErrorMessage,clientProfileEditToken,allBookingStatusRows,decorateBookingTimeline,buildClientDirectory,pendingBookingAsAppointment,applyClientProfiles,getPool,requireOwner}=globalThis.__bookingStatusRoute;\n'+source;
   const route=await import(url(compile(source)));
   const request=owner=>new Request('https://studio.example/api/studio/clients',{headers:owner?{'x-test-owner':owner}:{}});
   assert.equal((await route.GET(request())).status,401);
@@ -79,6 +83,46 @@ test('actual clients GET is owner scoped, includes archived booking history, ded
   result=await (await route.GET(request('owner-a'))).json();assert.equal(result.bookings.find(x=>x.id==='a').paymentTracking,'completed');
   assert.ok(result.bookings.find(x=>x.id==='a').bookingTimeline.some(x=>x.status==='Payment completed'));
   const other=await (await route.GET(request('owner-b'))).json();assert.equal(other.bookings.length,1);assert.equal(other.bookings[0].clientName,'OtherTenantSecret');assert.doesNotMatch(JSON.stringify(other),/blair@example/);
+
+  await pg.exec(`
+   INSERT INTO membership_plans(id,business_id,name,price_cents,sessions_included,interval_unit)
+   VALUES('training-plan','biz-owner-a','Training',10000,10,'month');
+   INSERT INTO customer_memberships(id,business_id,plan_id,customer_name,customer_email,member_number,status,price_cents,
+    sessions_included,sessions_used,stripe_account_id,initial_paid_at,credit_period_start,credit_period_end)
+   VALUES('membership','biz-owner-a','training-plan','Taylor','taylor@example.test','TA1001','active',10000,
+    10,8,'manual','2020-01-01','2020-01-01','2099-01-01');
+  `);
+  const visits=[
+   ...Array.from({length:7},(_,i)=>({id:'current-'+i,status:i===0?'Checked-in':'Checked in',period:'2020-01-01'})),
+   {id:'missed',status:'No-show',period:'2020-01-01'},
+   {id:'previous',status:'Attended',period:'2019-12-01'},
+   {id:'separate',status:'Completed',period:null}
+  ];
+  for(const visit of visits){
+   await pg.query(`INSERT INTO appointments(id,owner,date,start,duration,staff,status,data)
+    VALUES($1,'owner-a','2026-10-26',600,60,'coach',$2,$3)`,[visit.id,visit.status,JSON.stringify({...data('Taylor'),memberNumber:'TA1001'})]);
+   if(visit.period){
+    await pg.query(`INSERT INTO membership_session_ledger(id,business_id,membership_id,appointment_id,event_type,session_delta)
+     VALUES($1,'biz-owner-a','membership',$1,'session_used',-1)`,[visit.id]);
+    await pg.query('UPDATE membership_session_ledger SET usage_period_start=$1 WHERE id=$2',[visit.period,visit.id]);
+   }
+  }
+  const enrollmentResponse=await route.GET(request('owner-a'));
+  assert.equal(enrollmentResponse.status,200,await enrollmentResponse.clone().text());
+  const client=(await enrollmentResponse.json()).clients.find(c=>c.name==='Taylor');
+  assert.equal(client.attendedSessions,9);
+  assert.equal(client.balances[0].used,8);
+  assert.equal(client.balances[0].left,2);
+  assert.deepEqual(client.balances[0].attendance,{attended:7,noShows:1,other:0,balanceDifference:0});
+  assert.deepEqual(client.history.find(v=>v.id==='previous').membershipCredits,[{plan:'Training',periodStart:'2019-12-01',scope:'Another period'}]);
+  assert.deepEqual(client.history.find(v=>v.id==='separate').membershipCredits,[]);
+  await pg.query("UPDATE appointments SET status='Cancelled' WHERE id='current-1'");
+  const cancelled=(await (await route.GET(request('owner-a'))).json()).clients.find(c=>c.name==='Taylor');
+  assert.equal(cancelled.attendedSessions,8);
+  assert.equal(cancelled.balances[0].used,7);
+  assert.equal(cancelled.balances[0].attendance.attended,6);
+  const foreign=await loadMembershipAttendance(db,'owner-b');
+  assert.equal(foreign.byMembership.size,0);
  }finally{delete globalThis.__bookingStatusRoute;await pg.close();}
 });
 

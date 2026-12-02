@@ -54,8 +54,15 @@ test('owner saves and edits plan coverage within own catalog; booking approval a
  assert.equal((await pg.query('SELECT sessions_used FROM customer_memberships')).rows[0].sessions_used,0);
  assert.equal((await post({action:'recordSession',id:'11111111-1111-4111-8111-111111111111',appointmentId:'booking-training'})).status,200);
  assert.equal((await pg.query('SELECT sessions_used FROM customer_memberships')).rows[0].sessions_used,1);
+ const nextPlan=await post({...input,name:'Another plan'});assert.equal(nextPlan.status,200,await nextPlan.text());
+ const nextPlanId=(await pg.query("SELECT id FROM membership_plans WHERE name='Another plan' AND business_id='biz'")).rows[0].id;
+ const nextMembershipId='22222222-2222-4222-8222-222222222222';
+ await pg.query("INSERT INTO customer_memberships(id,business_id,plan_id,customer_name,customer_email,status,price_cents,sessions_included,sessions_used,member_number,stripe_account_id) VALUES($1,'biz',$2,'Test Member','test@example.test','active',10000,8,0,'TM010191','manual')",[nextMembershipId,nextPlanId]);
+ await pg.query("UPDATE appointments SET data=(data::jsonb||jsonb_build_object('memberNumber','TM010191'))::text WHERE id='booking-training'");
+ assert.notEqual((await post({action:'recordSession',id:nextMembershipId,appointmentId:'booking-training'})).status,200);
+ assert.equal((await pg.query("SELECT count(*)::int AS count FROM membership_session_ledger WHERE appointment_id='booking-training' AND event_type='session_used'")).rows[0].count,1);
  const updated=await post({...input,id:plan.id,creditEligibility:{mode:'all'}});assert.equal(updated.status,200,await updated.text());
  assert.equal((await pg.query('SELECT credit_eligibility FROM membership_plans WHERE id=$1',[plan.id])).rows[0].credit_eligibility.mode,'all');
- assert.equal((await pg.query('SELECT sessions_used FROM customer_memberships')).rows[0].sessions_used,1);
+ assert.equal((await pg.query('SELECT sessions_used FROM customer_memberships WHERE plan_id=$1',[plan.id])).rows[0].sessions_used,1);
  }finally{await pg.close();}
 });

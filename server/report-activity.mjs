@@ -9,7 +9,7 @@ export function appointmentActivity(appointments){
   all:rows,
   booked:is(SCHEDULED_APPOINTMENT_STATUSES),
   checkedIn:is(CHECKED_IN_APPOINTMENT_STATUSES),
-  completed:rows.filter(a=>a.status==='Completed'),
+  completed:rows.filter(a=>a.status==='Completed'||a.status==='Attended'),
   canceled:rows.filter(a=>a.status==='Cancelled'),
   noShows:rows.filter(a=>a.status==='No-show'),
   paid:rows.filter(a=>a.paymentStatus==='paid'),
