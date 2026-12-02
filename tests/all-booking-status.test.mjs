@@ -57,8 +57,9 @@ test('payment categories reconcile Stripe, recorded cash, membership coverage an
 
 test('actual clients GET is owner scoped, includes archived booking history, deduplicates accepted requests and updates payments',async()=>{
  const pg=new PGlite();
+ const notesMigration='118_client_note_history.sql';
  try{
-  for(const file of (await readdir(new URL('../migrations/',import.meta.url))).filter(x=>x.endsWith('.sql')).sort())await pg.exec(await readFile(new URL('../migrations/'+file,import.meta.url),'utf8'));
+  for(const file of (await readdir(new URL('../migrations/',import.meta.url))).filter(x=>x.endsWith('.sql')&&x!==notesMigration).sort())await pg.exec(await readFile(new URL('../migrations/'+file,import.meta.url),'utf8'));
   for(const owner of ['owner-a','owner-b']){
    await pg.query('INSERT INTO users(id,email,password_hash) VALUES($1,$2,$3)',[owner,owner+'@example.test','synthetic']);
    await pg.query('INSERT INTO businesses(id,owner_id,slug,name,industry) VALUES($1,$2,$3,$4,$5)',['biz-'+owner,owner,owner,owner,'sports']);
@@ -68,6 +69,12 @@ test('actual clients GET is owner scoped, includes archived booking history, ded
   for(const [id,status,apt,name] of [['accepted','accepted','a','Alex'],['pending','pending',null,'Blair'],['declined','declined',null,'Casey']])await pg.query('INSERT INTO booking_requests(id,business_id,owner_id,date,start_minute,duration,staff_id,status,appointment_id,details,reviewer) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)',[id,'biz-owner-a','owner-a','2026-10-24',720,60,'coach',status,apt,JSON.stringify({...data(name),customerName:name,customerEmail:name.toLowerCase()+'@example.test',quotedPrice:67.5}),'owner']);
   const anchor=buildClientDirectory([appointment('a','Alex')],settings,'owner-a')[0].id;
   await pg.query('INSERT INTO business_client_profiles(id,owner,source_key,name,email,archived) VALUES($1,$2,$3,$4,$5,TRUE)',['archived-profile','owner-a',anchor,'Alex','alex@example.test']);
+  await pg.query("UPDATE business_client_profiles SET owner_note='Existing note',owner_note_updated_at='2026-12-02T17:30:00Z' WHERE id='archived-profile'");
+  await pg.exec(await readFile(new URL('../migrations/'+notesMigration,import.meta.url),'utf8'));
+  const migrated=(await pg.query("SELECT owner_notes FROM business_client_profiles WHERE id='archived-profile'")).rows[0].owner_notes;
+  assert.equal(migrated.length,1);
+  assert.equal(migrated[0].text,'Existing note');
+  assert.equal(new Date(migrated[0].createdAt).toISOString(),'2026-12-02T17:30:00.000Z');
   const db={query:(sql,values)=>pg.query(sql,values),release(){}};
   globalThis.__bookingStatusRoute={randomUUID,memberRegistrationIdentity,validOrigin:()=>true,dateOnly,registrationAnswerRows,clientCardBalance,loadMembershipAttendance,membershipAttendanceBreakdown,attachCardPayments,currentProfileQuestions,deletionErrorMessage,clientProfileEditToken,allBookingStatusRows,decorateBookingTimeline,buildClientDirectory,pendingBookingAsAppointment,applyClientProfiles,getPool:()=>({...db,connect:async()=>db}),requireOwner:async req=>{const owner=req.headers.get('x-test-owner');if(!owner)throw Error('AUTH_REQUIRED');return owner;}};
   let source=await readFile(new URL('../app/api/studio/clients/route.ts',import.meta.url),'utf8');source=source.replace(/^import .*;$/gm,'');source='const {randomUUID,memberRegistrationIdentity,validOrigin,dateOnly,registrationAnswerRows,clientCardBalance,loadMembershipAttendance,membershipAttendanceBreakdown,attachCardPayments,currentProfileQuestions,deletionErrorMessage,clientProfileEditToken,allBookingStatusRows,decorateBookingTimeline,buildClientDirectory,pendingBookingAsAppointment,applyClientProfiles,getPool,requireOwner}=globalThis.__bookingStatusRoute;\n'+source;
@@ -81,30 +88,39 @@ test('actual clients GET is owner scoped, includes archived booking history, ded
   assert.equal(result.bookings.find(x=>x.id==='declined').bookingRequest,true);
   assert.equal(result.bookings.find(x=>x.id==='pending').bookingRequest,true);assert.doesNotMatch(JSON.stringify(result),/OtherTenantSecret/);
   assert.equal(result.bookings.find(x=>x.id==='a').paymentTracking,'pending');
-  const saveNote=(owner,clientId,note,expectedUpdatedAt=null)=>route.POST(new Request('https://studio.example/api/studio/clients',{
+  const postNote=(owner,clientId,action,noteId,note)=>route.POST(new Request('https://studio.example/api/studio/clients',{
    method:'POST',headers:{'x-test-owner':owner,'Content-Type':'application/json'},
-   body:JSON.stringify({action:'saveNote',clientId,note,expectedUpdatedAt,ownerNoteUpdatedAt:'1900-01-01T00:00:00Z'})
+   body:JSON.stringify({action,clientId,noteId,note,createdAt:'1900-01-01T00:00:00Z'})
   }));
+  const saveNote=(owner,clientId,note,id=randomUUID())=>postNote(owner,clientId,'saveNote',id,note);
+  const deleteNote=(owner,clientId,id)=>postNote(owner,clientId,'deleteNote',id);
   const blair=result.clients.find(c=>c.name==='Blair');
   assert.equal((await saveNote('owner-b',blair.id,'Foreign note')).status,409);
   assert.equal((await saveNote('owner-a',blair.id,'x'.repeat(1001))).status,400);
+  assert.equal((await saveNote('owner-a',blair.id,'  ')).status,400);
   const beforeNote=Date.now();
-  const firstNote=await saveNote('owner-a',blair.id,'Private note\nSecond line');
+  const noteId=randomUUID();
+  const firstNote=await saveNote('owner-a',blair.id,'Private note\nSecond line',noteId);
   assert.equal(firstNote.status,200,await firstNote.clone().text());
   const saved=await firstNote.json();
-  assert.ok(Date.parse(saved.ownerNoteUpdatedAt)>=beforeNote-10&&Date.parse(saved.ownerNoteUpdatedAt)<=Date.now());
+  assert.equal(saved.ownerNotes[0].id,noteId);
+  assert.ok(Date.parse(saved.ownerNotes[0].createdAt)>=beforeNote-10&&Date.parse(saved.ownerNotes[0].createdAt)<=Date.now());
   assert.notEqual(saved.clientId,blair.id,'booking-only card receives a stable profile');
+  const retry=await (await saveNote('owner-a',blair.id,'Private note\nSecond line',noteId)).json();
+  assert.deepEqual(retry,saved);
+  const second=await (await saveNote('owner-a',saved.clientId,'A separate note')).json();
+  assert.deepEqual(second.ownerNotes.map(n=>n.text),['A separate note','Private note\nSecond line']);
+  assert.ok(Date.parse(second.ownerNotes[0].createdAt)>=Date.parse(saved.ownerNotes[0].createdAt));
   const noted=await (await route.GET(request('owner-a'))).json();
   assert.equal(noted.clients.filter(c=>c.name==='Blair').length,1);
   const savedBlair=noted.clients.find(c=>c.id===saved.clientId);
-  assert.equal(savedBlair.ownerNote,'Private note\nSecond line');
-  assert.equal(savedBlair.ownerNoteUpdatedAt,saved.ownerNoteUpdatedAt);
+  assert.deepEqual(savedBlair.ownerNotes,second.ownerNotes);
   assert.equal(savedBlair.history[0].id,'pending');
   assert.doesNotMatch(JSON.stringify(noted.bookings),/Private note/);
-  assert.equal((await saveNote('owner-a',saved.clientId,'Stale edit')).status,409);
-  const cleared=await (await saveNote('owner-a',saved.clientId,'',saved.ownerNoteUpdatedAt)).json();
-  assert.equal(cleared.ownerNote,'');
-  assert.ok(Date.parse(cleared.ownerNoteUpdatedAt)>Date.parse(saved.ownerNoteUpdatedAt));
+  assert.equal((await deleteNote('owner-b',saved.clientId,noteId)).status,409);
+  const deleted=await (await deleteNote('owner-a',saved.clientId,noteId)).json();
+  assert.deepEqual(deleted.ownerNotes,[second.ownerNotes[0]]);
+  assert.deepEqual(await (await deleteNote('owner-a',saved.clientId,noteId)).json(),deleted);
   const memberOnlyId=randomUUID();
   await pg.exec("INSERT INTO membership_plans(id,business_id,name,interval_unit,price_cents,sessions_included) VALUES('note-plan','biz-owner-a','Note Plan','month',10000,10)");
   await pg.query("INSERT INTO customer_memberships(id,business_id,plan_id,customer_name,customer_email,price_cents,sessions_included,stripe_account_id) VALUES($1,'biz-owner-a','note-plan','Member Only','member@example.test',10000,10,'manual')",[memberOnlyId]);
@@ -112,7 +128,7 @@ test('actual clients GET is owner scoped, includes archived booking history, ded
   assert.equal(memberCard.status,200,await memberCard.clone().text());
   const memberResults=(await (await route.GET(request('owner-a'))).json()).clients.filter(c=>c.name==='Member Only');
   assert.equal(memberResults.length,1);
-  assert.equal(memberResults[0].ownerNote,'Member note');
+  assert.equal(memberResults[0].ownerNotes[0].text,'Member note');
   assert.equal(memberResults[0].membershipName,'Note Plan');
   await pg.query("INSERT INTO events(id,owner,created,kind,data) VALUES('paid','owner-a',$1,'cash_sale',$2)",['2026-10-22T14:00:00Z',JSON.stringify({bookingId:'a'})]);
   result=await (await route.GET(request('owner-a'))).json();assert.equal(result.bookings.find(x=>x.id==='a').paymentTracking,'completed');
@@ -195,4 +211,54 @@ test('all-client table renders screenshot columns, expandable answers, timelines
   assert.equal(deleted[1].id,'a');assert.equal(deleted[1].bookingRequest,false);
  }finally{await React.act(()=>root.unmount());Object.assign(globalThis,previous);dom.window.close();}
  const empty=renderToStaticMarkup(React.createElement(Component,{bookings:[],onDelete:async()=>false}));assert.match(empty,/Incoming bookings will appear here for all clients/);
+});
+
+test('client notes render separate Eastern timestamps and require confirmation to delete',async()=>{
+ const require=createRequire(import.meta.url);
+ const resolve=pkg=>JSON.stringify(pathToFileURL(require.resolve(pkg)).href);
+ const render=source=>compile(source).replaceAll('"react"',resolve('react')).replaceAll("'react'",resolve('react')).replaceAll('"react/jsx-runtime"',resolve('react/jsx-runtime')).replaceAll("'lucide-react'",resolve('lucide-react'));
+ const modal=url(render(await readFile(new URL('../app/components/membership-modal.tsx',import.meta.url),'utf8')));
+ const source=await readFile(new URL('../app/components/owner-client-notes.tsx',import.meta.url),'utf8');
+ const {default:Notes}=await import(url(render(source).replace("'./membership-modal'",JSON.stringify(modal))));
+ const notes=[
+  {id:'winter',text:'Winter note',createdAt:'2026-12-02T17:00:00.000Z'},
+  {id:'summer',text:'Summer note',createdAt:'2026-07-02T16:00:00.000Z'}
+ ];
+ const html=renderToStaticMarkup(React.createElement(Notes,{name:'Example',notes,onAdd:async()=>{},onDelete:async()=>{}}));
+ assert.match(html,/Dec 2, 2026, 12:00:00 PM EST/);
+ assert.match(html,/Jul 2, 2026, 12:00:00 PM EDT/);
+ const dom=new JSDOM('<div id="root"></div>');
+ const {window}=dom;
+ window.HTMLDialogElement.prototype.showModal=function(){this.open=true;};
+ window.HTMLDialogElement.prototype.close=function(){this.open=false;};
+ const previous={window:globalThis.window,document:globalThis.document,IS_REACT_ACT_ENVIRONMENT:globalThis.IS_REACT_ACT_ENVIRONMENT};
+ Object.assign(globalThis,{window,document:window.document,IS_REACT_ACT_ENVIRONMENT:true});
+ const root=createRoot(document.getElementById('root'));
+ const deleted=[];
+ function Harness(){
+  const [items,setItems]=React.useState(notes);
+  return React.createElement(Notes,{name:'Example',notes:items,onAdd:async()=>{},onDelete:async id=>{
+   deleted.push(id);
+   setItems(items=>items.filter(note=>note.id!==id));
+  }});
+ }
+ try{
+  await React.act(()=>root.render(React.createElement(Harness)));
+  const click=selector=>React.act(async()=>{document.querySelector(selector).click();});
+  await click('.sf-client-note-list li button');
+  assert.equal(document.querySelector('dialog').open,true);
+  assert.deepEqual(deleted,[]);
+  await click('dialog .sf-client-note-actions .outline');
+  assert.equal(document.querySelector('dialog'),null);
+  assert.equal(document.querySelectorAll('.sf-client-note-list li').length,2);
+  await click('.sf-client-note-list li button');
+  await click('dialog .sf-client-note-actions .primary');
+  assert.deepEqual(deleted,['winter']);
+  assert.equal(document.querySelector('dialog'),null);
+  assert.equal(document.querySelector('.sf-client-note-list li p').textContent,'Summer note');
+ }finally{
+  await React.act(()=>root.unmount());
+  Object.assign(globalThis,previous);
+  window.close();
+ }
 });

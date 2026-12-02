@@ -76,6 +76,10 @@ test('owner calendar daily weekly monthly session click opens roster dialog; pub
   read('app/globals.css'),read('lib/studio-handler.ts')]);
  assert.match(ui,/setRosterSelection\(\{id:session\.id,date:session\.date\}\)/);
  assert.match(ui,/sessionRosterForOwner\(selectedRosterSession,scheduleBookings\)/);
+ assert.match(ui,/useState<'day'\|'week'\|'month'>\('week'\)/);
+ assert.ok(ui.indexOf('aria-label="Calendar view"')<ui.indexOf('aria-label="Calendar date"'),'Schedule view controls appear above date navigation');
+ assert.match(ui,/aria-pressed=\{calendarMode===mode\}/);
+ assert.match(ui,/'Daily':mode==='week'\?'Weekly':'Monthly'/);
  assert.match(ui,/calendarMode!=='day'/);
  assert.match(ui,/calendarMode==='day'/);
  assert.match(ui,/onClick=\{\(\)=>openSessionRoster\(session\)\}/);

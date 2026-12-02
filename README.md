@@ -1,3 +1,9 @@
+# v1.3.264 release handoff — Weekly Schedule and client note history
+
+Release source: v1.3.264
+
+Schedule opens in Weekly view and places the Daily, Weekly and Monthly controls above date navigation. Client cards show separate notes with their Eastern timestamps and confirm individual deletions. Migration 118 preserves previously saved notes and their timestamps.
+
 # v1.3.263 release handoff — Private notes on client cards
 
 Release source: v1.3.263

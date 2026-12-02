@@ -2,6 +2,7 @@
 import PlayerWeeklyOverride from './player-weekly-override';
 import CreditCarryover from './credit-carryover';
 import MembershipPause from './membership-pause';
+import OwnerClientNotes,{type ClientNote} from './owner-client-notes';
 import ClientMembershipBilling from './client-membership-billing';
 import OwnerMemberships from './owner-memberships';
 import ClientCardPayments,{type CardPayments} from './client-card-payments';
@@ -32,42 +33,13 @@ export type Visit={membershipCredits?:{plan:string;periodStart:string|null;scope
  answers?:Answer[];originalAnswers?:Answer[];customerName?:string;customerEmail?:string;customerPhone?:string;customerMemberNumber?:string;dateOfBirth?:string;firstName?:string;lastName?:string;
  originalSubmission?:{customerName:string;customerEmail:string;customerPhone:string;customAnswers?:Record<string,string|boolean>}|null;submittedAt?:string|null;policyAccepted?:boolean;policyAcceptedAt?:string|null;
 };
-type Client={ownerNote?:string;ownerNoteUpdatedAt?:string|null;currentQuestions?:Answer[];cardPayments?:CardPayments;balances?:{id:string;name:string;status:string;used:number;left:number;total:number;recurring:boolean;attendance?:MembershipAttendance;periodAttended?:number|null;canPause?:boolean;pausedCreditUntil?:string|null;stripeBilling?:boolean;billingAmount?:number;billingInterval?:string;billingIntervalCount?:number;weeklySessions?:number|null;weeklyOverride?:boolean;carryCreditCount?:number;carryCredit?:boolean;periodEnd?:string;nextDate:string|null;nextTotal:number|null}[];enrollmentIds?:string[];paymentEmails?:number;membershipCoupons?:(ClientCoupon&{membershipId:string;planName:string})[];idUsesSequence?:boolean;
+type Client={ownerNotes?:ClientNote[];currentQuestions?:Answer[];cardPayments?:CardPayments;balances?:{id:string;name:string;status:string;used:number;left:number;total:number;recurring:boolean;attendance?:MembershipAttendance;periodAttended?:number|null;canPause?:boolean;pausedCreditUntil?:string|null;stripeBilling?:boolean;billingAmount?:number;billingInterval?:string;billingIntervalCount?:number;weeklySessions?:number|null;weeklyOverride?:boolean;carryCreditCount?:number;carryCredit?:boolean;periodEnd?:string;nextDate:string|null;nextTotal:number|null}[];enrollmentIds?:string[];paymentEmails?:number;membershipCoupons?:(ClientCoupon&{membershipId:string;planName:string})[];idUsesSequence?:boolean;
  membershipBadge?:MembershipBadgeDesign|null;memberNumber?:string;membershipName?:string;membershipStatus?:string;membershipAnswers?:Answer[];membershipDetails?:MembershipDetails;membershipRegistration?:{name:string;firstName:string;lastName:string;email:string;phone:string;dateOfBirth:string;memberNumber:string};dateOfBirth?:string;
  id:string;firstName?:string;lastName?:string;editToken?:string;previousMemberNumbers?:string[];profileUpdatedAt?:string;name:string;email:string;phone:string;bookedSessions:number;attendedSessions:number;
  attendanceDays:string[];serviceTypes:string[];serviceNames:string[];latestDate:string;history:Visit[];notes?:string;importColumns?:Record<string,string|boolean>;registrationAnswers?:Record<string,string|boolean>;registrationFieldLabels?:Record<string,string>;managed?:boolean;firstBooking?:Visit|null;latestBookingAnswers?:Answer[];
 };
 const humanDate=(date:string)=>date?new Date(date+'T12:00:00Z').toLocaleDateString('en-US',
  {month:'short',day:'numeric',year:'numeric',timeZone:'UTC'}):'—';
-const noteTime=new Intl.DateTimeFormat('en-US',{timeZone:'America/New_York',year:'numeric',month:'short',day:'numeric',hour:'numeric',minute:'2-digit',timeZoneName:'short'});
-function ClientNote({client,onSave,onReload}:{client:Client;onSave:(note:string,expectedUpdatedAt:string|null)=>Promise<void>;onReload:()=>void}){
- const savedText=client.ownerNote??'';
- const savedAt=client.ownerNoteUpdatedAt??null;
- const [draft,setDraft]=useState<{text:string;basedOn:string|null}|null>(null);
- const [saving,setSaving]=useState(false);
- const [error,setError]=useState('');
- async function save(event:React.FormEvent<HTMLFormElement>){
-  event.preventDefault();
-  if(!draft||saving||draft.text.trim()===savedText)return;
-  setSaving(true);
-  setError('');
-  try{await onSave(draft.text,draft.basedOn);setDraft(null);}
-  catch(error){setError((error as Error).message);}
-  finally{setSaving(false);}
- }
- return <form className="sf-client-note" onSubmit={save}>
-  <label>Note
-   <textarea aria-label={'Note for '+client.name} rows={3} maxLength={1000} value={draft?.text??savedText} disabled={saving}
-    onChange={event=>setDraft({text:event.target.value,basedOn:draft?draft.basedOn:savedAt})}/>
-  </label>
-  <div className="sf-client-note-actions">
-   <button type="submit" className="outline" disabled={saving||!draft||draft.text.trim()===savedText}>{saving?'Saving…':'Save note'}</button>
-   {draft&&<button type="button" className="outline" disabled={saving} onClick={()=>{setDraft(null);setError('');onReload();}}>Discard changes</button>}
-   {savedAt&&<small role="status">Last saved <time dateTime={savedAt}>{noteTime.format(new Date(savedAt))}</time></small>}
-  </div>
-  {error&&<small role="alert">{error}</small>}
- </form>;
-}
 function MembershipCreditBreakdown({attendance}:{attendance:MembershipAttendance}){
  const {attended,noShows,other,balanceDifference}=attendance;
  return <small>{attended} attended with a credit · {noShows} no-show{noShows===1?'':'s'}
@@ -154,14 +126,18 @@ export default function OwnerClientDirectory({onBook,slug,onOpenPayments,onAtten
    body:JSON.stringify({action,...body}),cache:'no-store'});
   const data=await response.json();
   if(!response.ok)throw Error(data.error||'Unable to save this client.');
-  return data as {ok:boolean;clientId:string;ownerNote?:string;ownerNoteUpdatedAt?:string|null};
+  return data as {ok:boolean;clientId:string;ownerNotes?:ClientNote[]};
  }
- async function saveNote(client:Client,note:string,expectedUpdatedAt:string|null){
-  const result=await postClient('saveNote',{clientId:client.id,note,expectedUpdatedAt});
-  setClients(current=>current.map(item=>item.id===client.id
-   ?{...item,id:result.clientId,ownerNote:result.ownerNote,ownerNoteUpdatedAt:result.ownerNoteUpdatedAt}:item));
+ async function changeNote(client:Client,action:'saveNote'|'deleteNote',noteId:string,note?:string){
+  const result=await postClient(action,{clientId:client.id,noteId,note});
+  setClients(current=>current.map(item=>item.id===client.id||item.id===result.clientId
+   ?{...item,id:result.clientId,ownerNotes:result.ownerNotes}:item));
   setSelectedId(current=>current===client.id?result.clientId:current);
   await reload(true);
+ }
+ function clientNotes(client:Client){
+  return <OwnerClientNotes key={client.id} name={client.name} notes={client.ownerNotes??[]}
+   onAdd={(id,note)=>changeNote(client,'saveNote',id,note)} onDelete={id=>changeNote(client,'deleteNote',id)}/>;
  }
  async function saveClient(details:ClientDetails){
   if(!editing)return;
@@ -275,7 +251,7 @@ export default function OwnerClientDirectory({onBook,slug,onOpenPayments,onAtten
      <div><h3 className="sf-client-name-membership"><span translate="no">{selected.name}</span><MembershipBadge memberNumber={selected.memberNumber} membershipName={selected.membershipName} membershipStatus={selected.membershipStatus} sessionsIncluded={selected.membershipDetails?.sessionsIncluded} sessionsUsed={selected.membershipDetails?.sessionsUsed} badge={selected.membershipBadge}/></h3><p><span translate="no">{selected.email||'No email recorded'}</span>{selected.phone?' · '+selected.phone:''}</p>
       <span className="sf-client-profile-note">{selected.attendedSessions} sessions attended (all time) · {selected.paymentEmails??0} membership payment emails submitted</span></div>
     </div>
-    {profileTab==='History'&&<ClientNote key={selected.id} client={selected} onSave={(note,at)=>saveNote(selected,note,at)} onReload={()=>void reload(true)}/>}
+    {profileTab==='History'&&clientNotes(selected)}
     <section hidden={profileTab!=='Details'} className="sf-client-first-booking sf-client-registration-overview">
      <div className="sf-client-history-heading"><h3>Client information & registration</h3><small>Current client record, including original registration details when available</small></div>
      <div className="sf-client-first-details">
@@ -409,7 +385,7 @@ export default function OwnerClientDirectory({onBook,slug,onOpenPayments,onAtten
      }}/>}
      {plan.recurring&&plan.periodEnd&&['active','exhausted'].includes(plan.status)&&<CreditCarryover id={plan.id} count={plan.carryCreditCount} checked={!!plan.carryCredit} left={plan.left} periodEnd={plan.periodEnd} onSaved={()=>reload(true)}/>}
     </section>)}
-    <ClientNote client={c} onSave={(note,at)=>saveNote(c,note,at)} onReload={()=>void reload(true)}/>
+    {clientNotes(c)}
     <div className="sf-client-summary-metrics"><span><b>{c.bookedSessions}</b> sessions booked</span><span><b>{c.attendedSessions}</b> attended (all time)</span><span><b>{c.paymentEmails??0}</b> membership payment emails submitted</span></div>
     {!!c.currentQuestions?.length&&<p className="sf-client-booking-answer-preview">{c.currentQuestions.length} profile question{c.currentQuestions.length===1?'':'s'} answered · See full details</p>}
     <div className="sf-client-summary-types"><small>Service types</small><strong>{c.serviceTypes.join(' · ')||'Not categorized'}</strong></div>
