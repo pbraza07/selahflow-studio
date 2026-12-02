@@ -136,6 +136,13 @@ test('owner can pause and resume Stripe and offline memberships while preserving
   assert.deepEqual(await call('resume',{id:'offline'}),{ok:true,status:'expired'});
   assert.equal((await read('offline')).sessions_used,2);
 
+  await db.query("UPDATE customer_memberships SET status='active',initial_paid_at=now()-interval '33 days',credit_period_start=now()-interval '33 days',credit_period_end=now()-interval '3 days',paid_through=now()+interval '20 days' WHERE id='offline'");
+  assert.deepEqual(await call('pause',{id:'offline'}),{ok:true,status:'paused'});
+  const prepaid=await read('offline');
+  assert.ok(prepaid.paused_credit_until>new Date());
+  assert.equal(prepaid.sessions_used,0);
+  assert.equal(clientCardBalance(prepaid).left,10);
+
   const routeUrl=new URL('../app/api/studio/membership-billing/route.ts',import.meta.url);
   const require=createRequire(routeUrl), exports={};
   const source=ts.transpileModule(await readFile(routeUrl,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;

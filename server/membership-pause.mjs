@@ -68,7 +68,11 @@ export async function changeMembershipPause(pool,{owner,id,action,operationId},s
   }else if(member.stripe_account_id?.startsWith('acct_')){
    throw Error('Stripe billing is incomplete for this membership.');
   }
-  const status=pause?'paused':member.paid_through&&new Date(member.paid_through)<=new Date()?'expired':'active';
+  const now=new Date();
+  // A prepaid cycle may have started before the periodic credit refresh ran.
+  if(pause&&member.status==='active'&&member.paid_through&&new Date(member.paid_through)>now&&
+    member.credit_period_end&&new Date(member.credit_period_end)<=now)await refreshMemberPeriod(db,member,now);
+  const status=pause?'paused':member.paid_through&&new Date(member.paid_through)<=now?'expired':'active';
   await db.query("UPDATE customer_memberships SET status=$1,paused_credit_until=CASE WHEN $1='paused' AND paid_through IS NOT NULL THEN LEAST(paid_through,credit_period_end) END,updated_at=now() WHERE business_id=$2 AND id=$3",[status,member.business_id,id]);
   if(status==='active')await refreshMemberPeriod(db,{...member,status});
   await db.query("INSERT INTO events(id,owner,created,kind,data) VALUES($1,$2,$3,'membership_pause',$4)",
