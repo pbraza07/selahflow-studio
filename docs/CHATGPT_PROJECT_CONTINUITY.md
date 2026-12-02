@@ -4,6 +4,8 @@ Release source: v1.3.263
 
 Owners can save and edit a private note directly from each client card. Migration 117 stores the note and its server-generated last saved timestamp, displayed in Eastern time.
 
+Verified LIVE in production December 2, 2026 at 1:37:22 PM Eastern via PR #223, application commit 5929c5aa18305786f6d68c46d779e51487b02862, and Render deploy dep-dc869t3tqb8s73cdh1t0. Render reported database migrations ready. The health endpoint reported v1.3.263 and signed-out note saves returned HTTP 401. TypeScript, production build and 14 focused tests passed. A rendered client note check confirmed editing, saving and Eastern timestamps in standard and daylight time. The full suite passed 834 of 849 tests with the same 15 failures as the prior release. Note saves were exercised locally with synthetic clients.
+
 # v1.3.262 release handoff — Keep paid credits during a membership pause
 
 Release source: v1.3.262
