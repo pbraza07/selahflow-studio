@@ -4,6 +4,8 @@ Release source: v1.3.258
 
 Clients displays all-time attendance separately from plan credits and shows which visits were charged. The balance breakdown uses the recorded credit period and includes no-shows, booking debits and differences from the stored balance. Legacy attendance labels count consistently in client history and reports. Weekly-plan attendance posts to the period covering the visit, including late check-ins and prepaid visits recorded early. Manual visit recording rejects a duplicate debit across enrollments.
 
+Verified LIVE in production on December 2, 2026 via PR #218, application commit 885ce27c4820da305e80aafd38e60a857f89f67f, and Render deploy dep-dc83f08u01pc73b49tf0. TypeScript, production build, and focused attendance, credit allocation, tenant isolation, and export tests passed. The full local suite reported existing failures and interrupted test processes. The signed-in production client example was not inspected.
+
 # v1.3.257 release handoff — Processing fee in the booking selection summary
 
 Release source: v1.3.257
