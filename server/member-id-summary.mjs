@@ -1,6 +1,6 @@
 import {remainingMembershipSessions,hasUsableMembership,membershipDisplayStatus} from './member-badge-state.mjs';
 export async function memberIdMembershipSummary(client,owner,memberNumber){
- const row=(await client.query(`SELECT p.name,g.name AS type_name,m.status,m.sessions_included,m.sessions_used
+ const row=(await client.query(`SELECT p.name,g.name AS type_name,m.status,m.sessions_included,m.sessions_used,m.paused_credit_until
   FROM customer_memberships m JOIN businesses b ON b.id=m.business_id
   JOIN membership_plans p ON p.id=m.plan_id AND p.business_id=m.business_id
   LEFT JOIN membership_groups g ON g.id=p.group_id AND g.business_id=m.business_id

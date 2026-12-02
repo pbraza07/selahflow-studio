@@ -7,7 +7,11 @@ import {PGlite} from '@electric-sql/pglite';
 import ts from 'typescript';
 import {manageMembershipBilling} from '../server/client-membership-billing.mjs';
 import {changeAppointmentStatus} from '../server/appointment-membership-usage.mjs';
-import {membershipBookingActive} from '../server/membership-weekly.mjs';
+import {clientCardBalance} from '../server/client-card-balance.mjs';
+import {memberIdMembershipSummary} from '../server/member-id-summary.mjs';
+import {assertWeeklyMembershipBooking,membershipBookingActive} from '../server/membership-weekly.mjs';
+import {businessDate,refreshMemberPeriod} from '../server/membership-periods.mjs';
+import {ownerBookingQuote} from '../server/owner-booking-quote.mjs';
 import {recordMembershipPaidPeriod} from '../server/stripe-checkout.mjs';
 
 test('owner can pause and resume Stripe and offline memberships while preserving credits and records',async()=>{
@@ -31,7 +35,7 @@ test('owner can pause and resume Stripe and offline memberships while preserving
    ('package','business','package-plan','Package Client','package@example.test',10000,'manual',NULL,NULL,'PC1001','package','active',10,0,
     now()-interval '5 days',NULL,NULL,NULL,0);
    INSERT INTO appointments(id,owner,date,start,duration,staff,status,data)
-   VALUES ('covered','owner',current_date::text,600,60,'coach','Confirmed','{"memberNumber":"SM1001","membershipCovered":true}');
+   VALUES ('covered','owner',(now() AT TIME ZONE 'America/New_York')::date::text,600,60,'coach','Confirmed','{"memberNumber":"SM1001","membershipCovered":true}');
   `);
   const db={query:async(sql,values)=>{const r=await pg.query(sql,values);return {...r,rowCount:r.rows.length||r.affectedRows||0};},release(){}};
   const pool={...db,connect:async()=>db};
@@ -78,19 +82,50 @@ test('owner can pause and resume Stripe and offline memberships while preserving
   assert.ok(invoices.every(i=>i.auto_advance===false));
   const paused=await read('online');
   assert.equal(paused.sessions_used,3);
-  assert.equal(membershipBookingActive(paused,new Date().toISOString().slice(0,10)),false);
+  const today=businessDate();
+  const nextCycle=businessDate(paused.credit_period_end);
+  assert.equal(paused.paused_credit_until.toISOString(),paused.credit_period_end.toISOString());
+  assert.equal(membershipBookingActive(paused,today),true);
+  assert.equal(membershipBookingActive(paused,nextCycle),false);
+  const quote=date=>ownerBookingQuote({services:[{id:'training',price:60}],membership:{pastCreditAvailable:true,bookingEligibility:paused},date,past:true,loaded:true});
+  assert.equal(quote(today).price,0);
+  assert.equal(quote(businessDate(new Date(+paused.credit_period_start-86400000))).price,60);
+  assert.equal(clientCardBalance(paused).left,7);
+  assert.equal(clientCardBalance(paused,new Date(+paused.paused_credit_until+1)).left,0);
+  const lookup=await memberIdMembershipSummary(db,'owner','SM1001');
+  assert.equal(lookup.status,'paused');
+  assert.equal(lookup.sessionsLeft,7);
   assert.equal((await call('view')).canRetry,false);
   await assert.rejects(call('retry',{invoiceId:'in_Open',amountDue:10000}),/No failed membership invoice/);
   await db.query('BEGIN');
-  await assert.rejects(changeAppointmentStatus(db,{owner:'owner',appointmentId:'covered',status:'Checked in',ledgerId:'debit',eventId:'check-in'}),/Resume this membership/);
+  await assert.rejects(assertWeeklyMembershipBooking(db,{owner:'owner',memberNumber:'SM1001',date:nextCycle}),/outside the paid credit cycle/);
   await db.query('ROLLBACK');
-  assert.equal((await db.query("SELECT status FROM appointments WHERE id='covered'")).rows[0].status,'Confirmed');
-  await recordMembershipPaidPeriod(db,{businessId:'business',account:'acct_Example',member:paused,reference:'in_AlreadyPaid',
-   amountCents:10000,paidAt:new Date(),paidThrough:paused.paid_through,subscription,customerId:'cus_Example',renewal:true});
-  assert.equal((await read('online')).status,'paused');
+  await db.query('BEGIN');
+  await db.query("UPDATE customer_memberships SET sessions_included=4 WHERE id='online'");
+  await assert.rejects(assertWeeklyMembershipBooking(db,{owner:'owner',memberNumber:'SM1001',date:today}),/already reserved or used/);
+  await db.query('ROLLBACK');
+  await db.query('BEGIN');
+  await assertWeeklyMembershipBooking(db,{owner:'owner',memberNumber:'SM1001',date:today});
+  const checked=await changeAppointmentStatus(db,{owner:'owner',appointmentId:'covered',status:'Checked in',ledgerId:'debit',eventId:'check-in',createdAt:new Date().toISOString()});
+  assert.equal(checked.membershipDeducted,true);
+  await db.query('COMMIT');
+  assert.equal((await db.query("SELECT status FROM appointments WHERE id='covered'")).rows[0].status,'Checked in');
+  const renewedThrough=new Date(+paused.paid_through+31*86400000);
+  await recordMembershipPaidPeriod(db,{businessId:'business',account:'acct_Example',member:await read('online'),reference:'in_AlreadyPaid',
+   amountCents:10000,paidAt:paused.credit_period_end,paidThrough:renewedThrough,subscription,customerId:'cus_Example',renewal:true});
+  const afterInvoice=await read('online');
+  assert.equal(afterInvoice.status,'paused');
+  assert.equal(afterInvoice.sessions_used,4);
+  assert.equal(afterInvoice.sessions_included,10);
+  assert.equal(afterInvoice.credit_period_end.toISOString(),paused.credit_period_end.toISOString());
+  assert.equal(afterInvoice.paid_through.toISOString(),renewedThrough.toISOString());
+  assert.equal(afterInvoice.paused_credit_until.toISOString(),paused.paused_credit_until.toISOString());
+  assert.deepEqual(await refreshMemberPeriod(db,afterInvoice,new Date(+paused.paused_credit_until+1)),afterInvoice);
+  assert.equal((await db.query("SELECT session_delta FROM membership_session_ledger WHERE appointment_id='stripe:in_AlreadyPaid'")).rows[0].session_delta,0);
   assert.deepEqual(await call('resume'),{ok:true,status:'active'});
   assert.equal(subscription.pause_collection,null);
-  assert.equal((await read('online')).sessions_used,3);
+  assert.equal((await read('online')).sessions_used,4);
+  assert.equal((await read('online')).paused_credit_until,null);
   assert.deepEqual(await call('pause',{operationId}),{ok:true,status:'active'});
   assert.equal(writes,2);
 

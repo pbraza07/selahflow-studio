@@ -69,7 +69,7 @@ export async function changeMembershipPause(pool,{owner,id,action,operationId},s
    throw Error('Stripe billing is incomplete for this membership.');
   }
   const status=pause?'paused':member.paid_through&&new Date(member.paid_through)<=new Date()?'expired':'active';
-  await db.query('UPDATE customer_memberships SET status=$1,updated_at=now() WHERE business_id=$2 AND id=$3',[status,member.business_id,id]);
+  await db.query("UPDATE customer_memberships SET status=$1,paused_credit_until=CASE WHEN $1='paused' AND paid_through IS NOT NULL THEN LEAST(paid_through,credit_period_end) END,updated_at=now() WHERE business_id=$2 AND id=$3",[status,member.business_id,id]);
   if(status==='active')await refreshMemberPeriod(db,{...member,status});
   await db.query("INSERT INTO events(id,owner,created,kind,data) VALUES($1,$2,$3,'membership_pause',$4)",
    [eventId,owner,new Date().toISOString(),JSON.stringify({membershipId:id,action,status})]);

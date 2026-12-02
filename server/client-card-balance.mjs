@@ -1,3 +1,4 @@
+import {pausedMembershipCreditOpen} from './member-badge-state.mjs';
 import {creditsForRenewal} from './membership-carry-count.mjs';
 import {membershipAnchor,monthlyPeriod} from './membership-periods.mjs';
 import {weeklyMonthCredits} from './membership-weekly.mjs';
@@ -19,9 +20,9 @@ export function clientCardBalance(member,now=new Date(),debits=[]){
  }
  const scheduled=member.credit_period_start&&new Date(member.credit_period_start)>now;
  if(status==='active'&&scheduled)status='scheduled';
- const left=status==='active'?Math.max(0,total-used):0;
+ const left=status==='active'||pausedMembershipCreditOpen(member,now)?Math.max(0,total-used):0;
  if(status==='active'&&left===0)status='exhausted';
  const renews=recurring&&end&&member.initial_paid_at&&['active','scheduled','exhausted'].includes(status);
- return {id:member.id,name:member.membership_name,status,used,left,total,recurring,periodStart,periodEnd:member.credit_period_end?end?.toISOString()??null:null,
+ return {id:member.id,name:member.membership_name,status,used,left,total,recurring,pausedCreditUntil:member.paused_credit_until??null,periodStart,periodEnd:member.credit_period_end?end?.toISOString()??null:null,
   nextDate:renews?end.toISOString().slice(0,10):null,nextTotal:renews?allocation(end)+creditsForRenewal(member,end.toISOString().slice(0,10)):null};
 }
