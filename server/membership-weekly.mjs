@@ -23,14 +23,58 @@ export function weeklyMembershipWindow(member,date){
  const start=new Date(+month.start+index*604800000),end=new Date(Math.min(+start+604800000,+month.end));
  return {start:start.toISOString().slice(0,10),end:end.toISOString().slice(0,10),monthStart:month.start.toISOString().slice(0,10),monthEnd:month.end.toISOString().slice(0,10),weeks:Math.ceil(days/7)};
 }
+function outsidePaidMembership(member,date){
+ return member?.billing_type==='membership'&&['active','expired'].includes(member.status)&&!!member.paid_through&&date>=businessDate(member.paid_through);
+}
+
+function nextCarryoverPeriod(member){
+ if(member?.billing_type!=='membership'||!['active','expired'].includes(member.status)||
+   !member.initial_paid_at||!member.paid_through||!member.credit_period_end||!member.carry_credit_out)return null;
+ const periodStart=new Date(member.credit_period_end);
+ const next=monthlyPeriod(membershipAnchor(member),periodStart);
+ const start=periodStart.toISOString().slice(0,10);
+ return {start,end:next.end.toISOString().slice(0,10),periodStart:periodStart.toISOString(),count:creditsForRenewal(member,start)};
+}
+
+/** Carried credits can bridge a renewal within the immediately following membership month. */
+export function carryoverBookingWindow(member){
+ const period=nextCarryoverPeriod(member);
+ if(!period)return null;
+ const paidThrough=businessDate(member.paid_through);
+ const start=paidThrough>period.start?paidThrough:period.start;
+ return start<period.end?{...period,start}:null;
+}
+
+export function isCarriedMembershipMonth(member,date){
+ const period=nextCarryoverPeriod(member);
+ return !!period&&date>=period.start&&date<period.end;
+}
+
+export function usesBookingCarryover(member,date){
+ const window=carryoverBookingWindow(member);
+ return !!window&&window.count>0&&date>=window.start&&date<window.end;
+}
+
+export async function reservedCarryoverCredits(db,{owner,member,window,excludeIds=[]}){
+ const reserved=await reservedPeriodSessions(db,{owner,member,excludeIds,start:window.start,end:window.end});
+ const used=(await db.query(`
+  SELECT count(*)::int AS used FROM membership_session_ledger l
+  JOIN appointments a ON a.owner=$1 AND a.id=l.appointment_id
+  WHERE l.business_id=$2 AND l.membership_id=$3 AND l.event_type='session_used'
+   AND l.usage_period_start=$4 AND a.date>=$5 AND a.date<$6
+ `,[owner,member.business_id,member.id,window.periodStart,window.start,window.end])).rows[0].used;
+ return reserved+Number(used);
+}
+
 export function awaitingMembershipRenewal(member,date){
- return member?.billing_type==='membership' && !!member.weekly_sessions && member.status==='active' && !!member.paid_through &&
-  date>=businessDate(member.paid_through);
+ return outsidePaidMembership(member,date)&&!usesBookingCarryover(member,date);
 }
 export const renewalBookingMessage='This session falls in a new membership period. Book after renewal to use membership credits. No separate session payment is due now.';
 export function membershipBookingActive(member,date){
+ if(usesBookingCarryover(member,date))return true;
+ if(outsidePaidMembership(member,date))return false;
  if(member?.billing_type==='package'&&member.paid_through&&date>=businessDate(member.paid_through))return false;
- if(!member?.weekly_sessions)return hasUsableMembership(member);
+ if(!member?.weekly_sessions)return isCarriedMembershipMonth(member,date)||hasUsableMembership(member);
  const active=member.status==='active'&&!!member.initial_paid_at&&!!member.paid_through&&date>=membershipAnchor(member).slice(0,10)&&date<businessDate(member.paid_through);
  if(!active)return false;
  // Future prepaid months keep their own allowance even when this month is used.
@@ -46,8 +90,22 @@ export function weeklyMonthCredits(member,weekly,at=new Date()){
 /** @param {any} db @param {{owner:string,memberNumber:string,date:string,excludeIds?:string[],weeklyOverride?:boolean,existingAppointmentId?:string,membershipId?:string,allocateMonth?:boolean}} options */
 export async function assertWeeklyMembershipBooking(db,{owner,memberNumber,date,excludeIds=[],weeklyOverride=false,existingAppointmentId,membershipId,allocateMonth=false}){
  const member=(await db.query('SELECT m.*,p.weekly_sessions FROM customer_memberships m JOIN businesses b ON b.id=m.business_id JOIN membership_plans p ON p.id=m.plan_id AND p.business_id=m.business_id WHERE b.owner_id=$1 AND m.member_number=$2 AND ($3::text IS NULL OR m.id=$3) FOR UPDATE OF m',[owner,memberNumber,membershipId??null])).rows[0];
+ const carryover=usesBookingCarryover(member,date)?carryoverBookingWindow(member):null;
+ if(outsidePaidMembership(member,date)){
+  if(!carryover)throw Error('This session is outside the paid membership period. Renew the membership or choose an earlier session.');
+  const reserved=await reservedCarryoverCredits(db,{owner,member,window:carryover,excludeIds});
+  if(reserved>=carryover.count)throw Error('All carried credits for this membership month are already reserved or used.');
+ }
  if(!member?.weekly_sessions){
-  if(member?.carry_credit_out){
+  if(isCarriedMembershipMonth(member,date)){
+   if(carryover)return {...member,monthlyAllocation:carryover};
+   const period=nextCarryoverPeriod(member);
+   const reserved=await reservedCarryoverCredits(db,{owner,member,window:period,excludeIds});
+   const base=Number(member.monthly_sessions??member.stripe_sessions_per_period??0);
+   if(reserved>=base+period.count)throw Error('No membership sessions remaining for this membership month.');
+   return {...member,monthlyAllocation:period};
+  }
+  if(!carryover&&(member?.carry_credit_out||member?.carry_credit_in)){
    const start=new Date(member.credit_period_start).toISOString(),end=new Date(member.credit_period_end).toISOString();
    if(date>=start.slice(0,10)&&date<end.slice(0,10)){
     const reserved=await reservedPeriodSessions(db,{owner,member,start,end,excludeIds});
@@ -58,12 +116,12 @@ export async function assertWeeklyMembershipBooking(db,{owner,memberNumber,date,
  }
  if(weeklyOverride)member.weekly_limit_override=true;
  const window=weeklyMembershipWindow(member,date);
- if(member.status!=='active'||!member.paid_through||date>=businessDate(member.paid_through))throw Error('This session is outside the paid membership period. Renew the membership or choose an earlier session.');
+ if(!carryover&&(member.status!=='active'||!member.paid_through||date>=businessDate(member.paid_through)))throw Error('This session is outside the paid membership period. Renew the membership or choose an earlier session.');
  const proofs=(await db.query('SELECT appointment_id,authorized_date FROM membership_weekly_override_bookings WHERE business_id=$1 AND membership_id=$2 AND authorized_date>=$3 AND authorized_date<$4',[member.business_id,member.id,window.monthStart,window.monthEnd])).rows;
  const admitted=existingAppointmentId&&proofs.some(p=>p.appointment_id===existingAppointmentId&&p.authorized_date===date);
  // Once an override admitted a visit in a month, switching it off cannot grant
  // a second allowance on top of sessions already reserved in that month.
- const monthlyAllocation=(allocateMonth||member.weekly_limit_override===true||member.carry_credit_out||proofs.length||(await db.query('SELECT 1 FROM membership_session_ledger WHERE membership_id=$1 AND next_period_debit AND usage_period_start::date=$2::date LIMIT 1',[member.id,window.monthStart])).rows.length)?await assertMonthAllocation(db,{owner,memberNumber,member,window,excludeIds}):null;
+ const monthlyAllocation=carryover??((allocateMonth||member.weekly_limit_override===true||member.carry_credit_out||member.carry_credit_in||proofs.length||(await db.query('SELECT 1 FROM membership_session_ledger WHERE membership_id=$1 AND next_period_debit AND usage_period_start::date=$2::date LIMIT 1',[member.id,window.monthStart])).rows.length)?await assertMonthAllocation(db,{owner,memberNumber,member,window,excludeIds}):null);
  if(member.weekly_limit_override===true||admitted)return {...member,weeklyWindow:window,weeklyRemaining:null,monthlyAllocation};
  const visits=(await db.query(`SELECT a.id,a.date,a.status,a.data FROM appointments a WHERE a.owner=$1 AND a.date>=$3 AND a.date<$4 AND a.status<>'Cancelled' AND a.data::jsonb->>'memberNumber'=$2 AND (a.data::jsonb->>'membershipCovered'='true' OR EXISTS(SELECT 1 FROM membership_session_ledger l WHERE l.business_id=$5 AND l.membership_id=$6 AND l.appointment_id=a.id AND l.event_type='session_used'))`,[owner,memberNumber,window.start,window.end,member.business_id,member.id])).rows;
  const pending=(await db.query("SELECT id FROM booking_requests WHERE owner_id=$1 AND date>=$3 AND date<$4 AND status='pending' AND details::jsonb->>'memberNumber'=$2 AND details::jsonb->>'membershipCovered'='true'",[owner,memberNumber,window.start,window.end])).rows;

@@ -1,11 +1,12 @@
 import {outgoingCredits} from './membership-carry-count.mjs';
 import {randomUUID} from 'node:crypto';
 import {refreshMemberPeriod,monthlyPeriod,membershipAnchor} from './membership-periods.mjs';
-import {weeklyMonthCredits} from './membership-weekly.mjs';
+import {carryoverBookingWindow,reservedCarryoverCredits,weeklyMonthCredits} from './membership-weekly.mjs';
 import {reservedPeriodSessions} from './reserved-period-sessions.mjs';
 
-export async function setMembershipCarryover(pool,{businessId,owner,id,periodEnd,enabled}){
+export async function setMembershipCarryover(pool,{businessId,owner,id,periodEnd,enabled,count:requestedCount}){
  if(typeof enabled!=='boolean'||!periodEnd||!id)throw Error('Choose a membership and credit period.');
+ if(requestedCount!==undefined&&(!enabled||!Number.isSafeInteger(requestedCount)||requestedCount<1))throw Error('Enter a whole number of credits to carry.');
  const db=await pool.connect();
  try{
   await db.query('BEGIN');
@@ -17,17 +18,19 @@ export async function setMembershipCarryover(pool,{businessId,owner,id,periodEnd
   if(enabled||member.carry_credit_out){
    const currentEnd=new Date(member.credit_period_end).toISOString();
    const next=monthlyPeriod(membershipAnchor(member),currentEnd);
-   const start=enabled?new Date(member.credit_period_start).toISOString():currentEnd;
-   const end=enabled?currentEnd:next.end.toISOString();
-   const reserved=await reservedPeriodSessions(db,{owner,member,start,end});
    const previous=outgoingCredits(member);
-   const available=Math.max(0,member.sessions_included-member.sessions_used-reserved);
-   const count=enabled?previous+available:0;
-   if(enabled&&!previous&&!available)throw Error('No unused, unreserved credit is available this month.');
-   if(!enabled){
+   const reserved=await reservedPeriodSessions(db,{owner,member,start:new Date(member.credit_period_start).toISOString(),end:currentEnd});
+   const maximum=previous+Math.max(0,member.sessions_included-member.sessions_used-reserved);
+   const count=enabled?(requestedCount??maximum):0;
+   if(enabled&&(!count||count>maximum))throw Error('Choose from '+maximum+' unused, unreserved credits available to carry.');
+   if(count<previous){
+    const bridge=carryoverBookingWindow(member);
+    if(bridge&&await reservedCarryoverCredits(db,{owner,member,window:bridge})>count)
+     throw Error('Next month’s bookings already use the carried credits.');
     const base=member.weekly_sessions?weeklyMonthCredits(member,member.weekly_sessions,next.start):Number(member.monthly_sessions??member.stripe_sessions_per_period??0);
-    const used=Number((await db.query("SELECT count(*) AS n FROM membership_session_ledger WHERE business_id=$1 AND membership_id=$2 AND usage_period_start=$3 AND event_type='session_used'",[businessId,id,start])).rows[0].n);
-    if(used+reserved>base)throw Error('Next month’s bookings already use the carried credit.');
+    const upcoming=await reservedPeriodSessions(db,{owner,member,start:currentEnd,end:next.end.toISOString()});
+    const used=Number((await db.query("SELECT count(*) AS n FROM membership_session_ledger WHERE business_id=$1 AND membership_id=$2 AND usage_period_start=$3 AND event_type='session_used'",[businessId,id,currentEnd])).rows[0].n);
+    if(used+upcoming>base+count)throw Error('Next month’s bookings already use the carried credits.');
    }
    if(count!==previous){
     await db.query('UPDATE customer_memberships SET carry_credit_out=$1,carry_sessions_out=$2,sessions_included=sessions_included+$3,updated_at=now() WHERE id=$4 AND business_id=$5',[enabled,count,previous-count,id,businessId]);

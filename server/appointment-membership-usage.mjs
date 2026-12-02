@@ -1,5 +1,5 @@
 import {sharedService,sharesServiceTime,serviceRemaining} from './shared-service-capacity.mjs';
-import {assertWeeklyMembershipBooking,recordNonCurrentWeeklyUsage} from './membership-weekly.mjs';
+import {assertWeeklyMembershipBooking,recordNonCurrentWeeklyUsage,isCarriedMembershipMonth,usesBookingCarryover} from './membership-weekly.mjs';
 import {businessDate,refreshMemberPeriod} from './membership-periods.mjs';
 import {membershipAllows} from './membership-eligibility.mjs';
 import {selectedSession,bookedSessionCount,overlaps,appointmentData as storedAppointmentData} from './session-scheduling.mjs';
@@ -7,7 +7,7 @@ import {loadOwnerMemberRoster,ownerAppointmentMember} from './owner-appointment-
 
 /**
  * Charge one prepaid membership session per appointment, regardless of whether
- * it was checked in or marked no-show. Legacy completion never debits credits.
+ * it was checked in or marked no-show. Completion only debits covered bookings.
  *
  * Caller must hold an open transaction and the appointment's FOR UPDATE lock.
  * The member row lock and unique session_used ledger event make retries and
@@ -15,9 +15,9 @@ import {loadOwnerMemberRoster,ownerAppointmentMember} from './owner-appointment-
  */
 export const CREDIT_CONSUMING_STATUSES=new Set(['Checked in','No-show']);
 
-export async function debitAppointmentMembershipSession(client,{owner,memberNumber,appointmentId,status,ledgerId,confirmedRosterAddition=false,creditAllowed=true,weeklyOverride=false}){
+export async function debitAppointmentMembershipSession(client,{owner,memberNumber,appointmentId,status,ledgerId,confirmedRosterAddition=false,creditAllowed=true,coveredCompletion=false,weeklyOverride=false}){
  const number=String(memberNumber||'').trim().toUpperCase();
- if(!(CREDIT_CONSUMING_STATUSES.has(status)||(confirmedRosterAddition&&status==='Confirmed'))||!number||creditAllowed===false){
+ if(!(CREDIT_CONSUMING_STATUSES.has(status)||(confirmedRosterAddition&&status==='Confirmed')||(coveredCompletion&&status==='Completed'))||!number||creditAllowed===false){
   return {deducted:false,alreadyDeducted:false,memberFound:false,remaining:null};
  }
  const result=await client.query(
@@ -29,34 +29,35 @@ export async function debitAppointmentMembershipSession(client,{owner,memberNumb
  if(member)member=await refreshMemberPeriod(client,member);
  if(prior)return {deducted:false,alreadyDeducted:true,memberFound:!!member,active:member?.status==='active',remaining:member?Math.max(0,Number(member.sessions_included)-Number(member.sessions_used)):null};
  if(!member)return {deducted:false,alreadyDeducted:false,memberFound:false,remaining:null};
- if(member.status!=='active')return {deducted:false,alreadyDeducted:false,memberFound:true,active:false,remaining:null};
- let appliesToCurrentPeriod=true,monthlyAllocation=null,appointmentDate=null;
- const remaining=Number(member.sessions_included)-Number(member.sessions_used);
  const visit=(await client.query('SELECT data,date FROM appointments WHERE owner=$1 AND id=$2',[owner,appointmentId])).rows[0];
- if(member.billing_type==='package'&&member.paid_through&&visit?.date>=businessDate(member.paid_through))return {deducted:false,alreadyDeducted:false,memberFound:true,active:false,remaining:null};
  const details=storedAppointmentData(visit);
+ const carriedMonth=isCarriedMembershipMonth(member,visit?.date);
+ if(carriedMonth&&details.membershipCovered!==true)return {deducted:false,alreadyDeducted:false,memberFound:true,remaining:null};
+ const carryover=usesBookingCarryover(member,visit?.date);
+ if(member.status!=='active'&&!carryover)return {deducted:false,alreadyDeducted:false,memberFound:true,active:false,remaining:null};
+ let monthlyAllocation=null;
+ const remaining=Number(member.sessions_included)-Number(member.sessions_used);
+ if(member.billing_type==='package'&&member.paid_through&&visit?.date>=businessDate(member.paid_through))return {deducted:false,alreadyDeducted:false,memberFound:true,active:false,remaining:null};
  if(!membershipAllows(member.credit_eligibility,{serviceIds:details.serviceIds||[],sessionId:details.sessionId})){
   if(details.membershipCovered===true)throw Error('Membership no longer covers this appointment. Review its membership plan eligibility before recording attendance.');
   return {deducted:false,alreadyDeducted:false,memberFound:true,remaining:null,ineligible:true};
  }
- if(member.weekly_sessions){
-  const appointment=(await client.query('SELECT date FROM appointments WHERE owner=$1 AND id=$2',[owner,appointmentId])).rows[0];
-  if(!appointment)throw Error('Appointment unavailable.');
-  appliesToCurrentPeriod=appointment.date>=new Date(member.credit_period_start).toISOString().slice(0,10)&&appointment.date<new Date(member.credit_period_end).toISOString().slice(0,10);
-  appointmentDate=appointment.date;
+ if(member.weekly_sessions||carriedMonth){
+  if(!visit)throw Error('Appointment unavailable.');
+  const current=visit.date>=new Date(member.credit_period_start).toISOString().slice(0,10)&&visit.date<new Date(member.credit_period_end).toISOString().slice(0,10);
   monthlyAllocation=(await assertWeeklyMembershipBooking(client,{
-   owner,memberNumber:number,membershipId:member.id,date:appointment.date,weeklyOverride,
-   excludeIds:[appointmentId],existingAppointmentId:appointmentId,allocateMonth:!appliesToCurrentPeriod
+   owner,memberNumber:number,membershipId:member.id,date:visit.date,weeklyOverride,
+   excludeIds:[appointmentId],existingAppointmentId:appointmentId,allocateMonth:!current
   })).monthlyAllocation;
-  if(!appliesToCurrentPeriod&&!monthlyAllocation)throw Error('The credit period for this appointment is unavailable.');
+  if(!current&&!monthlyAllocation)throw Error('The credit period for this appointment is unavailable.');
  }
- if(remaining<=0&&!member.weekly_sessions)return {deducted:false,alreadyDeducted:false,memberFound:true,active:false,exhausted:true,remaining:0};
+ if(remaining<=0&&!member.weekly_sessions&&!carriedMonth)return {deducted:false,alreadyDeducted:false,memberFound:true,active:false,exhausted:true,remaining:0};
  const inserted=await client.query(
   "INSERT INTO membership_session_ledger(id,business_id,membership_id,appointment_id,event_type,session_delta) VALUES($1,$2,$3,$4,'session_used',-1) ON CONFLICT DO NOTHING RETURNING id",
   [ledgerId,member.business_id,member.id,appointmentId]
  );
  if(!inserted.rowCount)return {deducted:false,alreadyDeducted:true,memberFound:true,active:true,remaining};
- if(monthlyAllocation&&await recordNonCurrentWeeklyUsage(client,{member,date:appointmentDate,allocation:monthlyAllocation,appointmentId}))
+ if(monthlyAllocation&&await recordNonCurrentWeeklyUsage(client,{member,date:visit.date,allocation:monthlyAllocation,appointmentId}))
   return {deducted:true,alreadyDeducted:false,memberFound:true,active:true,remaining:Math.max(0,remaining)};
  const updated=await client.query(
   "UPDATE customer_memberships SET sessions_used=sessions_used+1,updated_at=now() WHERE business_id=$1 AND id=$2 AND sessions_used<sessions_included RETURNING sessions_used,sessions_included",
@@ -109,7 +110,7 @@ export async function changeAppointmentStatus(client,{owner,appointmentId,status
   if(!session&&!sharedService(services))for(let minute=appointment.start;minute<appointment.start+appointment.duration+buffer;minute+=15)await client.query('INSERT INTO slots(owner,date,staff,minute,appointment) VALUES($1,$2,$3,$4,$5)',[owner,appointment.date,appointment.staff,minute,appointmentId]);
  }
  const usage=await debitAppointmentMembershipSession(client,{
-  owner,memberNumber,appointmentId,status,ledgerId,weeklyOverride,creditAllowed:appointmentData.membershipCreditAllowed!==false
+  owner,memberNumber,appointmentId,status,ledgerId,weeklyOverride,coveredCompletion:status==='Completed'&&appointmentData.membershipCovered===true,creditAllowed:appointmentData.membershipCreditAllowed!==false
  });
  if(appointmentData.membershipRenewalRequired && CREDIT_CONSUMING_STATUSES.has(status) && !usage.deducted && !usage.alreadyDeducted)
   throw Error('Renew the membership and verify service eligibility before recording this session against membership credits.');

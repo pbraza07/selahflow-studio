@@ -1,6 +1,9 @@
 import {bookingFee,processingFeeRate} from '../server/processing-fee.mjs';
 import {deleteScheduleBooking,listScheduleRequests} from '../server/schedule-bookings.mjs';
-import {awaitingMembershipRenewal,renewalBookingMessage,membershipBookingActive} from '../server/membership-weekly.mjs';
+import {changeAppointmentStatus} from '../server/appointment-membership-usage.mjs';
+import {setMembershipCarryover} from '../server/membership-carryover.mjs';
+import {anniversary,refreshMemberPeriod} from '../server/membership-periods.mjs';
+import {assertWeeklyMembershipBooking,awaitingMembershipRenewal,renewalBookingMessage,membershipBookingActive} from '../server/membership-weekly.mjs';
 import {membershipAllows} from '../server/membership-eligibility.mjs';
 import {resolveOwnerBookingMember,ownerAppointmentMember,loadOwnerMemberRoster} from '../server/owner-appointment-members.mjs';
 import {pastSessionOverride} from '../server/past-session-override.mjs';
@@ -38,8 +41,8 @@ test('public booking creates protected owner records; exposes catalog only; reje
  const customFields=await import('../server/booking-custom-fields.mjs');
  const scheduling=await import('../server/session-scheduling.mjs');
  const confirmBooking=async options=>{if(options.submissionOrigin||options.data?.pastSessionOverride||options.data?.membershipCovered)return helpers.confirmBooking({...options,pool});const {owner,services,staff,date,start,duration,buffer,id,data}=options;const stm=[db().prepare("INSERT INTO appointments(id,owner,date,staff,start,duration,data,status) VALUES(?,?,?,?,?,?,?,'Confirmed')").bind(id,owner,date,staff,start,duration,JSON.stringify(data))];for(let minute=start;minute<start+duration+buffer;minute+=15)stm.push(db().prepare('INSERT INTO slots(owner,date,staff,minute,appointment) VALUES(?,?,?,?,?)').bind(owner,date,staff,minute,id));await db().batch(stm);return {id};};
- globalThis.__bookingTest={bookingFee,processingFeeRate,deleteScheduleBooking,listScheduleRequests,awaitingMembershipRenewal,renewalBookingMessage,membershipBookingActive,membershipAllows,resolveOwnerBookingMember,ownerAppointmentMember,loadOwnerMemberRoster,pastSessionOverride,stopRemovedTeamWorkspaces,servicePaymentOptions,validateServicePaymentOptions,canReviewWaivers,assertWaiverAuthority,acceptedWaiverVersions,WAIVER_VERSION,LEGACY_WAIVER_VERSION,...await import('../server/registration-questions.mjs'),archiveRemovedSessions,cleanRemovedBookableSessions,...await import('../server/themes.mjs'),...await import('../server/page-content.mjs'),...await import('../server/booking-approval-display.mjs'),...await import('../server/plan-entitlements.mjs'),...await import('../server/team-seat-policy.mjs'),...await import('../server/booking-blockouts.mjs'),...teamPolicy,isBlocked,bookingDiscount,sessionIsFull,SESSION_FULL_MESSAGE,queueBookingReceipt,pushBookingRequest:async()=>{},notifyBookingRequest:async()=>({}),validateCategoryWaiverSettings,ensureParticipationWaiver,assertBookingWaiver,publicWaiverDocument,paymentConfigured,issueMemberId,memberRegistrationIdentity,ensureMemberBookingIdentity,registrationQuestions,customRegistrationFields,validateStandardRegistration,publicRegistrationSettings,getPool:()=>pool,randomBytes,db,requireOwner:async req=>{if(req.headers.get('x-test-owner')==='owner')return 'owner';throw Error('AUTH_REQUIRED');},validOrigin,tokenHash,trustedOrigin,...defaults,validDuration:terms.validDuration,isCalendarUnit:terms.isCalendarUnit,validSlotCapacity:helpers.validSlotCapacity,serviceCapacityOpen:helpers.serviceCapacityOpen,confirmBooking,requiresBookingApproval:review.requiresBookingApproval,approvalSettings:review.approvalSettings,bookingRequestDetail:review.bookingRequestDetail,...customFields,...scheduling};
- let source=await readFile(new URL('../lib/studio-handler.ts',import.meta.url),'utf8');source=source.replace(/^import .*;$/gm,'');source='const {bookingFee,processingFeeRate,deleteScheduleBooking,listScheduleRequests,awaitingMembershipRenewal,renewalBookingMessage,membershipBookingActive,membershipAllows,resolveOwnerBookingMember,ownerAppointmentMember,loadOwnerMemberRoster,pastSessionOverride,stopRemovedTeamWorkspaces,servicePaymentOptions,validateServicePaymentOptions,canReviewWaivers,assertWaiverAuthority,acceptedWaiverVersions,WAIVER_VERSION,LEGACY_WAIVER_VERSION,validateBookableSessions,validateExistingSessionReservations,appointmentData,overlaps,validateRegistrationQuestions,archiveRemovedSessions,cleanRemovedBookableSessions,themeIsValid,resolveTheme,validatePageContent,validateApprovalVisibleFields,checkSubscriptionLimits,planEntitlements,bookableTeamLimit,validateBlockouts,publicTeamMembers,publicSessionTeam,publicBookingStaff,sessionTeamDefaults,validateTeamBookingPolicy,sessionsForDate,sessionRemaining,isBlocked,bookingDiscount,sessionIsFull,SESSION_FULL_MESSAGE,queueBookingReceipt,pushBookingRequest,notifyBookingRequest,validateCategoryWaiverSettings,ensureParticipationWaiver,assertBookingWaiver,publicWaiverDocument,paymentConfigured,issueMemberId,memberRegistrationIdentity,ensureMemberBookingIdentity,registrationQuestions,customRegistrationFields,validateStandardRegistration,publicRegistrationSettings,getPool,randomBytes,db,requireOwner,validOrigin,tokenHash,trustedOrigin,defaultSettings,today,validDuration,isCalendarUnit,validSlotCapacity,serviceCapacityOpen,confirmBooking,requiresBookingApproval,approvalSettings,bookingRequestDetail,validateBookingFields,sanitizeBookingAnswers,bookingDateRange,computeDayAvailability,selectedSession,easternClock}=globalThis.__bookingTest;\n'+source;
+ globalThis.__bookingTest={bookingFee,processingFeeRate,deleteScheduleBooking,listScheduleRequests,assertWeeklyMembershipBooking,awaitingMembershipRenewal,renewalBookingMessage,membershipBookingActive,membershipAllows,resolveOwnerBookingMember,ownerAppointmentMember,loadOwnerMemberRoster,pastSessionOverride,stopRemovedTeamWorkspaces,servicePaymentOptions,validateServicePaymentOptions,canReviewWaivers,assertWaiverAuthority,acceptedWaiverVersions,WAIVER_VERSION,LEGACY_WAIVER_VERSION,...await import('../server/registration-questions.mjs'),archiveRemovedSessions,cleanRemovedBookableSessions,...await import('../server/themes.mjs'),...await import('../server/page-content.mjs'),...await import('../server/booking-approval-display.mjs'),...await import('../server/plan-entitlements.mjs'),...await import('../server/team-seat-policy.mjs'),...await import('../server/booking-blockouts.mjs'),...teamPolicy,isBlocked,bookingDiscount,sessionIsFull,SESSION_FULL_MESSAGE,queueBookingReceipt,pushBookingRequest:async()=>{},notifyBookingRequest:async()=>({}),validateCategoryWaiverSettings,ensureParticipationWaiver,assertBookingWaiver,publicWaiverDocument,paymentConfigured,issueMemberId,memberRegistrationIdentity,ensureMemberBookingIdentity,registrationQuestions,customRegistrationFields,validateStandardRegistration,publicRegistrationSettings,getPool:()=>pool,randomBytes,db,requireOwner:async req=>{if(req.headers.get('x-test-owner')==='owner')return 'owner';throw Error('AUTH_REQUIRED');},validOrigin,tokenHash,trustedOrigin,...defaults,validDuration:terms.validDuration,isCalendarUnit:terms.isCalendarUnit,validSlotCapacity:helpers.validSlotCapacity,serviceCapacityOpen:helpers.serviceCapacityOpen,confirmBooking,requiresBookingApproval:review.requiresBookingApproval,approvalSettings:review.approvalSettings,bookingRequestDetail:review.bookingRequestDetail,...customFields,...scheduling};
+ let source=await readFile(new URL('../lib/studio-handler.ts',import.meta.url),'utf8');source=source.replace(/^import .*;$/gm,'');source='const {bookingFee,processingFeeRate,deleteScheduleBooking,listScheduleRequests,assertWeeklyMembershipBooking,awaitingMembershipRenewal,renewalBookingMessage,membershipBookingActive,membershipAllows,resolveOwnerBookingMember,ownerAppointmentMember,loadOwnerMemberRoster,pastSessionOverride,stopRemovedTeamWorkspaces,servicePaymentOptions,validateServicePaymentOptions,canReviewWaivers,assertWaiverAuthority,acceptedWaiverVersions,WAIVER_VERSION,LEGACY_WAIVER_VERSION,validateBookableSessions,validateExistingSessionReservations,appointmentData,overlaps,validateRegistrationQuestions,archiveRemovedSessions,cleanRemovedBookableSessions,themeIsValid,resolveTheme,validatePageContent,validateApprovalVisibleFields,checkSubscriptionLimits,planEntitlements,bookableTeamLimit,validateBlockouts,publicTeamMembers,publicSessionTeam,publicBookingStaff,sessionTeamDefaults,validateTeamBookingPolicy,sessionsForDate,sessionRemaining,isBlocked,bookingDiscount,sessionIsFull,SESSION_FULL_MESSAGE,queueBookingReceipt,pushBookingRequest,notifyBookingRequest,validateCategoryWaiverSettings,ensureParticipationWaiver,assertBookingWaiver,publicWaiverDocument,paymentConfigured,issueMemberId,memberRegistrationIdentity,ensureMemberBookingIdentity,registrationQuestions,customRegistrationFields,validateStandardRegistration,publicRegistrationSettings,getPool,randomBytes,db,requireOwner,validOrigin,tokenHash,trustedOrigin,defaultSettings,today,validDuration,isCalendarUnit,validSlotCapacity,serviceCapacityOpen,confirmBooking,requiresBookingApproval,approvalSettings,bookingRequestDetail,validateBookingFields,sanitizeBookingAnswers,bookingDateRange,computeDayAvailability,selectedSession,easternClock}=globalThis.__bookingTest;\n'+source;
  const handler=await import(moduleURL(compile(source)));
  const req=(body,ip='198.51.100.25')=>new Request('https://studio.example/api/booking',{method:'POST',headers:{origin:'https://studio.example','content-type':'application/json','x-forwarded-for':ip},body:JSON.stringify(body)});
  const catalog=await (await handler.publicGet(new Request('https://studio.example/api/booking'))).json();
@@ -300,5 +303,53 @@ test('public booking creates protected owner records; exposes catalog only; reje
  const feeQuote=await handler.studioPost(req({action:'quote_booking_coupon',services:['barber']}),true);
  assert.equal(feeQuote.status,200,await feeQuote.clone().text());
  assert.deepEqual(await feeQuote.json(),{originalCents:3500,totalCents:3602,processingFeeCents:102,coupon:null});
+
+ const carryEnd=new Date(date+'T12:00:00Z'),carryStart=anniversary(carryEnd,-1);
+ const carryConfig={...savedConfig,processingFeeEnabled:true,processingFeeBps:290};
+ await pg.query("UPDATE settings SET data=$1 WHERE owner='owner'",[JSON.stringify(carryConfig)]);
+ await pg.exec("INSERT INTO membership_plans(id,business_id,name,interval_unit,price_cents,sessions_included,weekly_sessions) VALUES('carry-plan','crawford-biz','Training','month',10000,10,2)");
+ await pg.query(`INSERT INTO customer_memberships(id,business_id,plan_id,customer_name,customer_email,date_of_birth,status,price_cents,
+  stripe_account_id,member_number,initial_paid_at,credit_period_start,credit_period_end,paid_through,monthly_sessions,sessions_included,sessions_used)
+  VALUES('carry-member','crawford-biz','carry-plan','Carry Member','carry@example.test','2000-01-02','active',10000,'manual','CM010200',
+  $1,$1,$2,$2,10,10,0)`,[carryStart,carryEnd]);
+ const carryOptions={owner:'owner',businessId:'crawford-biz',id:'carry-member',periodEnd:carryEnd.toISOString()};
+ const setCount=count=>setMembershipCarryover(pool,{...carryOptions,enabled:true,count});
+ await assert.rejects(setCount(1.5),/whole number/);
+ await setCount(1);
+ const enrollment=()=>pg.query("SELECT * FROM customer_memberships WHERE id='carry-member'").then(r=>r.rows[0]);
+ assert.equal((await enrollment()).carry_sessions_out,1);
+ const carrySlots=(await (await handler.studioPost(req({action:'availability',...selection}),true)).json()).slots;
+ const carryInput=(slot)=>({...booking,name:'Carry Member',firstName:'Carry',lastName:'Member',email:'carry@example.test',memberNumber:'CM010200',
+  notMember:false,key:crypto.randomUUID(),start:carrySlots[slot],couponCode:'',expectedMembershipCoverage:true,expectedFeeCents:0});
+ const sendCarry=input=>handler.studioPost(req(input,'198.51.100.51'),true);
+ const input=carryInput(0);
+ const reserved=await sendCarry(input);assert.equal(reserved.status,200,await reserved.clone().text());
+ const firstCarry=await reserved.json();assert.equal(firstCarry.pending,true);assert.equal(firstCarry.chargedPrice,0);
+ const held=await sendCarry(carryInput(1));assert.equal(held.status,400);assert.match((await held.json()).error,/already reserved or used/);
+ await assert.rejects(setMembershipCarryover(pool,{...carryOptions,enabled:false}),/already use/);
+ await pg.query("UPDATE booking_requests SET status='declined' WHERE id=$1",[firstCarry.id]);
+ const secondInput=carryInput(1),released=await sendCarry(secondInput);assert.equal(released.status,200,await released.clone().text());
+ const secondCarry=await released.json();
+ const details=JSON.parse((await pg.query('SELECT details FROM booking_requests WHERE id=$1',[secondCarry.id])).rows[0].details);
+ await helpers.confirmBooking({pool,owner:'owner',services:carryConfig.services.filter(s=>s.id==='barber'),staff:'james',date,start:secondInput.start,
+  duration:30,buffer:carryConfig.buffer,id:secondCarry.id,pendingId:secondCarry.id,expectedReviewer:'owner',
+  data:{...details,name:'Carry Member',email:'carry@example.test',price:details.quotedPrice,reviewedBy:'owner'}});
+ const dbClient=await pool.connect();try{
+  await dbClient.query('BEGIN');
+  const change={owner:'owner',appointmentId:secondCarry.id,status:'Checked in',eventId:'carry-check-in',ledgerId:'carry-used',createdAt:new Date().toISOString()};
+  assert.equal((await changeAppointmentStatus(dbClient,change)).membershipDeducted,true);
+  assert.equal((await changeAppointmentStatus(dbClient,change)).alreadyProcessed,true);
+  await dbClient.query('COMMIT');
+ }finally{dbClient.release();}
+ assert.equal((await enrollment()).sessions_used,0);
+ const ledger=(await pg.query("SELECT * FROM membership_session_ledger WHERE id='carry-used'")).rows[0];
+ assert.equal(ledger.next_period_debit,true);assert.equal(new Date(ledger.usage_period_start).toISOString(),carryEnd.toISOString());
+ const exhausted=await sendCarry(carryInput(carrySlots.length-1));
+ assert.equal(exhausted.status,400,await exhausted.clone().text());
+ assert.match((await exhausted.json()).error,/already reserved or used/);
+ await pg.query("UPDATE customer_memberships SET paid_through=$1 WHERE id='carry-member'",[anniversary(carryEnd,1)]);
+ const fresh=await refreshMemberPeriod(pg,await enrollment(),new Date(+carryEnd+60000));
+ assert.equal(fresh.sessions_used,1);
+ assert.equal(fresh.carry_sessions_in,1);
  }finally{delete globalThis.__bookingTest;if(old===undefined)delete process.env.APP_URL;else process.env.APP_URL=old;await pg.close();}
 });
