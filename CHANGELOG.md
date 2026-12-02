@@ -1,3 +1,9 @@
+# v1.3.258 release handoff — Membership credits and attendance
+
+Release source: v1.3.258
+
+Clients displays all-time attendance separately from plan credits and shows which visits were charged. The balance breakdown uses the recorded credit period and includes no-shows, booking debits and differences from the stored balance. Legacy attendance labels count consistently in client history and reports. Weekly-plan attendance posts to the period covering the visit, including late check-ins and prepaid visits recorded early. Manual visit recording rejects a duplicate debit across enrollments.
+
 # v1.3.257 — Processing fee in the booking selection summary
 
 Public booking service cards show base prices. The selection summary beside Continue to available times shows the selected service price plus any processing fee and the resulting total.

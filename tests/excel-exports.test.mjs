@@ -54,7 +54,7 @@ test('business export executes against current schema, includes over 200 records
  await db.query("INSERT INTO customer_memberships(id,business_id,plan_id,price_cents,customer_name,customer_email,stripe_account_id,member_number) VALUES($1,'export-business','plan',1000,'Membership Only','member@example.test','acct_test','MO010100')",[memberId]);
  const routeUrl=new URL('../app/api/studio/clients/route.ts',import.meta.url),nativeRequire=createRequire(routeUrl),exports={};
  const compiled=ts.transpileModule(await readFile(routeUrl,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,esModuleInterop:true}}).outputText;
- new Function('require','exports',compiled)(path=>path.endsWith('/server/database.mjs')?{getPool:()=>db}:path.endsWith('/lib/auth')?{requireOwner:async req=>{const owner=req.headers.get('x-test-owner');if(!owner)throw Error('AUTH_REQUIRED');return owner;}}:nativeRequire(path),exports);
+ new Function('require','exports',compiled)(path=>path.endsWith('/server/database.mjs')?{getPool:()=>({query:db.query.bind(db),connect:async()=>({query:db.query.bind(db),release(){}})})}:path.endsWith('/lib/auth')?{requireOwner:async req=>{const owner=req.headers.get('x-test-owner');if(!owner)throw Error('AUTH_REQUIRED');return owner;}}:nativeRequire(path),exports);
  const request=(query,owner='export-owner')=>new Request('https://example.test/api/studio/clients?export=xlsx'+query,{headers:owner?{'x-test-owner':owner}:{}});
  assert.equal((await exports.GET(request('',''))).status,401);
  assert.equal((await exports.GET(request('&clientId=22222222-2222-4222-8222-222222222222'))).status,404);

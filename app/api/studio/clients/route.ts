@@ -1,5 +1,6 @@
 import {currentProfileQuestions} from '../../../../server/current-profile-questions.mjs';
 import {attachCardPayments} from '../../../../server/client-card-payments.mjs';
+import {loadMembershipAttendance,membershipAttendanceBreakdown} from '../../../../server/membership-attendance.mjs';
 import {clientCardBalance} from '../../../../server/client-card-balance.mjs';
 import {deletionErrorMessage} from '../../../../server/deletion-error.mjs';
 import {updateClientProfile,clientProfileEditToken} from '../../../../server/update-client-profile.mjs';
@@ -36,18 +37,27 @@ async function businessFor(owner: string,db:{query:(sql:string,values:unknown[])
  return business;
 }
 async function directory(owner:string,db:{query:(sql:string,values:unknown[])=>Promise<{rows:any[]}>},settings:Record<string,unknown>){
- const [appointments,profiles,requests,payments,clientEvents]=await Promise.all([
+ const [appointments,profiles,requests,payments,clientEvents,attendance]=await Promise.all([
   db.query('SELECT id,date,start,duration,staff,status,data FROM appointments WHERE owner=$1 ORDER BY date DESC,start DESC',[owner]),
   db.query('SELECT id,source_key,anchor_appointment_id,name,email,phone,notes,archived,import_columns,registration_answers,registration_field_labels,member_number,date_of_birth,deleted_at,first_name,last_name,previous_member_numbers,updated_at,registration_identity FROM business_client_profiles WHERE owner=$1 ORDER BY created_at,id',[owner]),
   db.query("SELECT id,date,staff_id,start_minute,duration,details,status,created_at,reviewed_at,appointment_id FROM booking_requests WHERE owner_id=$1 ORDER BY created_at DESC",[owner]),
   db.query('SELECT p.booking_id,p.status,p.paid_at FROM booking_payments p JOIN businesses b ON b.id=p.business_id WHERE b.owner_id=$1',[owner]),
-  db.query("SELECT kind,created,data FROM events WHERE owner=$1 AND kind IN ('status','cash_sale')",[owner])
+  db.query("SELECT kind,created,data FROM events WHERE owner=$1 AND kind IN ('status','cash_sale')",[owner]),
+  loadMembershipAttendance(db,owner)
  ]);
  const derived=buildClientDirectory([...decorateBookingTimeline(appointments.rows,requests.rows,payments.rows,clientEvents.rows),...requests.rows.filter((r:any)=>!r.appointment_id&&['pending','declined'].includes(r.status)).map(pendingBookingAsAppointment)],settings,owner);
  const combined=applyClientProfiles(derived,profiles.rows);
  const fields=Array.isArray(settings.bookingCustomFields)?settings.bookingCustomFields:[];
  const members=(await db.query("SELECT (SELECT count(*)::int FROM membership_payment_invitations i WHERE i.business_id=m.business_id AND i.membership_id=m.id AND i.status='submitted') AS emails_submitted,m.weekly_limit_override,m.carry_sessions_out,m.carry_credit_out,m.billing_type,m.monthly_sessions,m.stripe_sessions_per_period,m.initial_paid_at,m.billing_start_override,m.credit_period_start,m.credit_period_end,p.weekly_sessions,m.id,m.customer_name,m.customer_email,m.customer_phone,m.date_of_birth::text AS date_of_birth,m.registration_answers,m.registration_field_labels,m.created_at,m.last_paid_at,m.paid_through,m.stripe_subscription_id,m.stripe_customer_id,m.stripe_interval_unit,m.stripe_interval_count,m.renewal_invoice_cents,m.owner_coupon,m.applied_coupon,m.first_invoice_cents,m.price_cents,m.sessions_included,m.sessions_used,m.member_number,m.status,p.name AS membership_name,p.interval_unit,COALESCE(p.badge,g.badge) AS membership_badge FROM customer_memberships m JOIN businesses b ON b.id=m.business_id JOIN membership_plans p ON p.id=m.plan_id LEFT JOIN membership_groups g ON g.id=p.group_id AND g.business_id=m.business_id WHERE b.owner_id=$1 ORDER BY m.created_at DESC",[owner])).rows;
+ const at=new Date();
+ const balances=new Map(members.map((m:any)=>{
+  const debits=attendance.byMembership.get(m.id)||[];
+  const balance=clientCardBalance(m,at,debits);
+  return [m.id,{...balance,attendance:membershipAttendanceBreakdown(balance,debits)}] as const;
+ }));
+ const planNames=new Map(members.map((m:any)=>[m.id,m.membership_name as string]));
  const memberData=(m:any,client:any={})=>{
+  const balance=balances.get(m.id)!;
   const legacy=client.notes==='Membership registration'&&m.registration_answers&&Object.keys(m.registration_answers).length===0?client.importColumns||{}:{};
   const submitted=Object.keys(m.registration_answers||{}).length?m.registration_answers:legacy;
   return {
@@ -61,7 +71,7 @@ async function directory(owner:string,db:{query:(sql:string,values:unknown[])=>P
    membershipAnswers:registrationAnswerRows(submitted,m.registration_field_labels,fields),
    membershipDetails:{registeredAt:m.created_at,paidThrough:dateOnly(m.paid_through),lastPaidAt:m.last_paid_at,
     interval:m.interval_unit,priceCents:Number(m.price_cents)||0,
-    sessionsIncluded:Number(m.sessions_included)||0,sessionsUsed:Number(m.sessions_used)||0},
+    sessionsIncluded:balance.total,sessionsUsed:balance.used},
    dateOfBirth:client.dateOfBirth||dateOnly(m.date_of_birth),
    phone:client.phone||m.customer_phone||''
   };
@@ -87,10 +97,21 @@ async function directory(owner:string,db:{query:(sql:string,values:unknown[])=>P
  const mail=await db.query("SELECT msg.booking_id,msg.status,msg.updated_at FROM booking_client_messages msg JOIN appointments a ON a.id=msg.booking_id WHERE a.owner=$1 AND msg.channel='email' AND msg.event_type='payment_link'",[owner]);
  const bookingMail=new Map(mail.rows.map(row=>[row.booking_id,row]));
  for(const c of clients){
-  for(const visit of c.history){const email=bookingMail.get(visit.id);if(email)Object.assign(visit,{paymentEmailStatus:email.status,paymentEmailAt:email.updated_at});}
+  for(const visit of c.history){
+   const email=bookingMail.get(visit.id);
+   if(email)Object.assign(visit,{paymentEmailStatus:email.status,paymentEmailAt:email.updated_at});
+   const debits=visit.bookingRequest?[]:attendance.byAppointment.get(visit.id)||[];
+   const credits=debits.map(debit=>{
+    const charged=debit.usage_period_start?new Date(debit.usage_period_start):null;
+    const balance=balances.get(debit.membership_id);
+    const scope=balance?.recurring&&charged?(charged.getTime()===new Date(balance.periodStart??0).getTime()?'Current period':'Another period'):'';
+    return {plan:planNames.get(debit.membership_id)||'',periodStart:charged?.toISOString().slice(0,10)||null,scope};
+   });
+   Object.assign(visit,{membershipCredits:credits});
+  }
   const enrollments=members.filter((m:any)=>belongsToClient(m,c));
   (c as any).currentQuestions=currentProfileQuestions({...c,membershipAnswerSources:enrollments.map((m:any)=>({at:m.created_at,rows:memberData(m,c).membershipAnswers}))},fields);
-  (c as any).balances=enrollments.map((m:any)=>({...clientCardBalance(m),stripeBilling:!!m.stripe_subscription_id&&!!m.stripe_customer_id&&m.billing_type==='membership',billingAmount:Number(m.renewal_invoice_cents??m.price_cents)||0,billingInterval:m.stripe_interval_unit||m.interval_unit,billingIntervalCount:Number(m.stripe_interval_count)||1,weeklySessions:m.weekly_sessions,weeklyOverride:m.weekly_limit_override,carryCreditCount:m.carry_sessions_out,carryCredit:m.carry_credit_out,periodEnd:m.credit_period_end}));
+  (c as any).balances=enrollments.map((m:any)=>({...balances.get(m.id)!,stripeBilling:!!m.stripe_subscription_id&&!!m.stripe_customer_id&&m.billing_type==='membership',billingAmount:Number(m.renewal_invoice_cents??m.price_cents)||0,billingInterval:m.stripe_interval_unit||m.interval_unit,billingIntervalCount:Number(m.stripe_interval_count)||1,weeklySessions:m.weekly_sessions,weeklyOverride:m.weekly_limit_override,carryCreditCount:m.carry_sessions_out,carryCredit:m.carry_credit_out}));
   (c as any).enrollmentIds=enrollments.map((m:any)=>m.id);
   (c as any).paymentEmails=enrollments.reduce((sum:number,m:any)=>sum+Number(m.emails_submitted||0),0);
   (c as any).membershipCoupons=enrollments
@@ -112,7 +133,14 @@ export async function GET(req:Request){
   const owner=await requireOwner(req);
   const pool=getPool(),business=await businessFor(owner,pool);
   const settings=JSON.parse(business.settings_data||'{}');
-  const {clients,bookings,archived,formFields,registrationConfig}=await directory(owner,pool,settings);
+  const db=await pool.connect();
+  let snapshot;
+  try{
+   await db.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
+   snapshot=await directory(owner,db,settings);
+   await db.query('COMMIT');
+  }catch(error){await db.query('ROLLBACK');throw error;}finally{db.release();}
+  const {clients,bookings,archived,formFields,registrationConfig}=snapshot;
   const url=new URL(req.url);
   if(url.searchParams.get('export')!=='xlsx'){
    await attachCardPayments(pool,{...business,owner_id:owner},clients);

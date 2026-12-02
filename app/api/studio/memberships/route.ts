@@ -7,7 +7,7 @@ import {membershipInvitationSummary} from '../../../../server/membership-invitat
 import {accrueCashCommission} from '../../../../server/cash-commission-billing.mjs';
 import {deleteOwnerMembership} from '../../../../server/owner-membership-deletion.mjs';
 import {pastMemberVisits,applyPastMemberCredit} from '../../../../server/past-session-override.mjs';
-import {validateWeeklySessions,membershipUsageSummary,assertWeeklyMembershipBooking,recordHistoricalOverrideUsage} from '../../../../server/membership-weekly.mjs';
+import {validateWeeklySessions,membershipUsageSummary,assertWeeklyMembershipBooking,recordNonCurrentWeeklyUsage} from '../../../../server/membership-weekly.mjs';
 import {applyManualPeriod} from '../../../../server/manual-membership-period.mjs';
 import {membershipBillingAction} from '../../../../server/membership-billing-actions.mjs';
 import {monthlyPeriod,anniversary,refreshMembershipPeriods} from '../../../../server/membership-periods.mjs';
@@ -273,16 +273,18 @@ export async function POST(req:Request){
     if(!member||member.status!=='active'||!member.member_number)throw Error('An active member is required.');
     const visits=(await client.query("SELECT a.id,a.date,a.data FROM appointments a JOIN businesses b ON b.owner_id=a.owner WHERE b.id=$1 AND a.status IN ('Completed','Attended') AND ($2='' OR a.id=$2) ORDER BY a.date ASC",[business.id,appointmentId])).rows;
     const unrecorded=[] as typeof visits;
-    for(const v of visits){try{const d=typeof v.data==='string'?JSON.parse(v.data):v.data||{};if(d.membershipCreditAllowed!==false&&membershipAllows(member.credit_eligibility,{serviceIds:d.serviceIds||[],sessionId:d.sessionId})&&String(d.memberNumber||'').toUpperCase()===String(member.member_number).toUpperCase()){const found=await client.query("SELECT 1 FROM membership_session_ledger WHERE business_id=$1 AND membership_id=$2 AND appointment_id=$3 AND event_type='session_used'",[business.id,id,v.id]);if(!found.rowCount)unrecorded.push(v);}}catch{}}
+    for(const v of visits){try{const d=typeof v.data==='string'?JSON.parse(v.data):v.data||{};if(d.membershipCreditAllowed!==false&&membershipAllows(member.credit_eligibility,{serviceIds:d.serviceIds||[],sessionId:d.sessionId})&&String(d.memberNumber||'').toUpperCase()===String(member.member_number).toUpperCase()){const found=await client.query("SELECT 1 FROM membership_session_ledger WHERE business_id=$1 AND appointment_id=$2 AND event_type='session_used'",[business.id,v.id]);if(!found.rowCount)unrecorded.push(v);}}catch{}}
     const selected=unrecorded[0];
     if(!selected)throw Error('No unrecorded completed visits found for this member.');
-    const allowance=await assertWeeklyMembershipBooking(client,{owner,memberNumber:member.member_number,date:selected.date,excludeIds:[selected.id],existingAppointmentId:selected.id});
-    const archivedOverride=allowance?.monthlyAllocation&&member.credit_period_start&&selected.date<new Date(member.credit_period_start).toISOString().slice(0,10);
-    if(!archivedOverride&&member.sessions_used>=member.sessions_included)throw Error('No sessions remaining.');
+    const outsideCurrent=!!member.credit_period_start&&!!member.credit_period_end&&(
+     selected.date<new Date(member.credit_period_start).toISOString().slice(0,10)||selected.date>=new Date(member.credit_period_end).toISOString().slice(0,10));
+    const allowance=await assertWeeklyMembershipBooking(client,{owner,memberNumber:member.member_number,membershipId:id,date:selected.date,
+     excludeIds:[selected.id],existingAppointmentId:selected.id,allocateMonth:outsideCurrent});
+    if(!(outsideCurrent&&allowance?.monthlyAllocation)&&member.sessions_used>=member.sessions_included)throw Error('No sessions remaining.');
     const info=typeof selected.data==='string'?JSON.parse(selected.data):selected.data||{};
     if(info.memberNumber!==member.member_number)throw Error('Appointment member number does not match.');
     await client.query("INSERT INTO membership_session_ledger(id,business_id,membership_id,appointment_id,event_type,session_delta) VALUES($1,$2,$3,$4,'session_used',-1)",[randomUUID(),business.id,id,selected.id]);
-    if(!await recordHistoricalOverrideUsage(client,{member,appointmentId:selected.id,date:selected.date,allocation:allowance?.monthlyAllocation}))await client.query('UPDATE customer_memberships SET sessions_used=sessions_used+1,updated_at=now() WHERE id=$1 AND business_id=$2',[id,business.id]);
+    if(!await recordNonCurrentWeeklyUsage(client,{member,appointmentId:selected.id,date:selected.date,allocation:allowance?.monthlyAllocation}))await client.query('UPDATE customer_memberships SET sessions_used=sessions_used+1,updated_at=now() WHERE id=$1 AND business_id=$2',[id,business.id]);
     await client.query('COMMIT');return Response.json({ok:true},{headers});
    }catch(e){await client.query('ROLLBACK');throw e;}finally{client.release();}
   }

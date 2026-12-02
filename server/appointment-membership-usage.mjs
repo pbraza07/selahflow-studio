@@ -1,5 +1,5 @@
 import {sharedService,sharesServiceTime,serviceRemaining} from './shared-service-capacity.mjs';
-import {assertWeeklyMembershipBooking,recordHistoricalOverrideUsage} from './membership-weekly.mjs';
+import {assertWeeklyMembershipBooking,recordNonCurrentWeeklyUsage} from './membership-weekly.mjs';
 import {businessDate,refreshMemberPeriod} from './membership-periods.mjs';
 import {membershipAllows} from './membership-eligibility.mjs';
 import {selectedSession,bookedSessionCount,overlaps,appointmentData as storedAppointmentData} from './session-scheduling.mjs';
@@ -44,7 +44,11 @@ export async function debitAppointmentMembershipSession(client,{owner,memberNumb
   if(!appointment)throw Error('Appointment unavailable.');
   appliesToCurrentPeriod=appointment.date>=new Date(member.credit_period_start).toISOString().slice(0,10)&&appointment.date<new Date(member.credit_period_end).toISOString().slice(0,10);
   appointmentDate=appointment.date;
-  monthlyAllocation=(await assertWeeklyMembershipBooking(client,{owner,memberNumber:number,date:appointment.date,weeklyOverride,excludeIds:[appointmentId],existingAppointmentId:appointmentId})).monthlyAllocation;
+  monthlyAllocation=(await assertWeeklyMembershipBooking(client,{
+   owner,memberNumber:number,membershipId:member.id,date:appointment.date,weeklyOverride,
+   excludeIds:[appointmentId],existingAppointmentId:appointmentId,allocateMonth:!appliesToCurrentPeriod
+  })).monthlyAllocation;
+  if(!appliesToCurrentPeriod&&!monthlyAllocation)throw Error('The credit period for this appointment is unavailable.');
  }
  if(remaining<=0&&!member.weekly_sessions)return {deducted:false,alreadyDeducted:false,memberFound:true,active:false,exhausted:true,remaining:0};
  const inserted=await client.query(
@@ -52,8 +56,8 @@ export async function debitAppointmentMembershipSession(client,{owner,memberNumb
   [ledgerId,member.business_id,member.id,appointmentId]
  );
  if(!inserted.rowCount)return {deducted:false,alreadyDeducted:true,memberFound:true,active:true,remaining};
- if(member.weekly_sessions&&!appliesToCurrentPeriod)await recordHistoricalOverrideUsage(client,{member,date:appointmentDate,allocation:monthlyAllocation,appointmentId});
- if(member.weekly_sessions&&!appliesToCurrentPeriod)return {deducted:true,alreadyDeducted:false,memberFound:true,active:true,remaining:Math.max(0,remaining)};
+ if(monthlyAllocation&&await recordNonCurrentWeeklyUsage(client,{member,date:appointmentDate,allocation:monthlyAllocation,appointmentId}))
+  return {deducted:true,alreadyDeducted:false,memberFound:true,active:true,remaining:Math.max(0,remaining)};
  const updated=await client.query(
   "UPDATE customer_memberships SET sessions_used=sessions_used+1,updated_at=now() WHERE business_id=$1 AND id=$2 AND sessions_used<sessions_included RETURNING sessions_used,sessions_included",
   [member.business_id,member.id]
