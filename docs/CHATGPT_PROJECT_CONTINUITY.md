@@ -1,3 +1,9 @@
+# v1.3.260 release handoff — Reconcile older attendance debits
+
+Release source: v1.3.260
+
+The covered-attendance repair accounts for legacy ledger entries that predate stored usage periods. A legacy debit counts when both its posting date and its visit fall in the same membership period.
+
 # v1.3.259 release handoff — Use carried credits before renewal
 
 Release source: v1.3.259
