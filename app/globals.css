@@ -225,6 +225,10 @@ button:focus-visible,a:focus-visible{outline:3px solid #123F3A;outline-offset:3p
 .sf-bell-meta{font-size:12px;opacity:.8;margin:6px 0 10px}
 .sf-bell-item{display:flex;flex-direction:column;gap:4px;border-bottom:1px solid var(--sf-border,#d2dcd1);padding:11px 2px}
 .sf-bell-item span{font-size:12px}
+.sf-bell-owner-item{flex-direction:row;justify-content:space-between;align-items:flex-start;gap:8px}
+.sf-bell-item-copy{display:grid;gap:4px;min-width:0}
+.sf-bell-dismiss{flex:0 0 44px;min-height:44px;border:0;border-radius:7px;background:transparent;color:inherit}
+.sf-bell-dismiss:hover{background:var(--sf-secondary-button,#eef1ec);color:var(--sf-on-secondary-button,#123f3a)}
 .sf-bell-empty{padding:17px 0;font-size:14px}
 .sf-bell-review{display:block;margin-top:10px;width:100%;border-radius:8px;padding:11px;background:var(--sf-button,#123f3a);color:var(--sf-on-button,#fff)}
 @media(max-width:600px){.sf-push-buttons button{width:100%}.sf-notification-bell{z-index:250}}

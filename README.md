@@ -1,3 +1,9 @@
+# v1.3.265 release handoff — Dismiss non-booking owner alerts
+
+Release source: v1.3.265
+
+Owners can dismiss membership request and card update alerts from the bell. Migration 119 stores dismissal on the source record, while approval and payment records remain available.
+
 # v1.3.264 release handoff — Weekly Schedule and client note history
 
 Release source: v1.3.264
