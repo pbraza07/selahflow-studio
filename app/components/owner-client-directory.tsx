@@ -88,6 +88,7 @@ export default function OwnerClientDirectory({onBook,slug,onOpenPayments,onAtten
  const [membershipLevel,setMembershipLevel]=useState(''),[filterField,setFilterField]=useState(''),[filterValue,setFilterValue]=useState('');
  const [attendedOnly,setAttendedOnly]=useState(false);
  const [profileTab,setProfileTab]=useState('History');
+ const [paymentStatus,setPaymentStatus]=useState('');
  const [advancedFilters,setAdvancedFilters]=useState(false);
  const [permanentDeletions,setPermanentDeletions]=useState<{id:string;deleted_at:string}[]>([]);
  const [archived,setArchived]=useState<{id:string;name:string;email:string;phone:string}[]>([]);
@@ -114,8 +115,8 @@ export default function OwnerClientDirectory({onBook,slug,onOpenPayments,onAtten
  const registrationFields=useMemo(()=>registrationFieldCatalog(clients,formFields) as {key:string;label:string;type:string;options:string[]}[],[clients,formFields]);
  const membershipLevels=useMemo(()=>[...new Set(clients.map(c=>c.membershipName).filter((name):name is string=>!!name))].sort((a,b)=>a.localeCompare(b)),[clients]);
  const chosenField=registrationFields.find(field=>field.key===filterField);
- const filtered=useMemo(()=>filterRegistrationClients(clients,{search,membershipLevel,fieldKey:filterField,fieldValue:filterValue}) as Client[],[clients,search,membershipLevel,filterField,filterValue]);
- const resetFilters=()=>{setSearch('');setMembershipLevel('');setFilterField('');setFilterValue('');};
+ const filtered=useMemo(()=>filterRegistrationClients(clients,{search,paymentStatus,membershipLevel,fieldKey:filterField,fieldValue:filterValue}) as Client[],[clients,search,paymentStatus,membershipLevel,filterField,filterValue]);
+ const resetFilters=()=>{setSearch('');setPaymentStatus('');setMembershipLevel('');setFilterField('');setFilterValue('');};
  const selected=clients.find(c=>c.id===selectedId);
  const visited=selected?selected.history.filter(v=>!attendedOnly||v.attended):[];
  const totalAttended=clients.reduce((n,c)=>n+c.attendedSessions,0);
@@ -338,6 +339,14 @@ export default function OwnerClientDirectory({onBook,slug,onOpenPayments,onAtten
    <details className="sf-client-advanced-filters" open={advancedFilters} onToggle={e=>setAdvancedFilters(e.currentTarget.open)}>
     <summary>Advanced filters</summary>
    <div className="sf-clients-registration-filters">
+    <label>Payment status
+     <select value={paymentStatus} onChange={e=>setPaymentStatus(e.target.value)}>
+      <option value="">All payment statuses</option>
+      <option value="Pending payment">Pending payment</option>
+      <option value="Active · Paid">Active · Paid</option>
+      <option value="No payment recorded">No payment recorded</option>
+     </select>
+    </label>
     <label>Membership level
      <select aria-label="Filter by membership level" value={membershipLevel} onChange={e=>setMembershipLevel(e.target.value)}>
       <option value="">All membership levels</option>
@@ -360,7 +369,7 @@ export default function OwnerClientDirectory({onBook,slug,onOpenPayments,onAtten
       <input aria-label={'Filter by '+chosenField.label} type={chosenField.type==='date'?'date':'search'} value={filterValue} placeholder={'Find '+chosenField.label.toLowerCase()} onChange={e=>setFilterValue(e.target.value)}/>
      }
     </label>}
-    {(search||membershipLevel||filterField||filterValue)&&<button type="button" className="outline" onClick={resetFilters}>Clear all filters</button>}
+    {(search||paymentStatus||membershipLevel||filterField||filterValue)&&<button type="button" className="outline" onClick={resetFilters}>Clear all filters</button>}
    </div></details>
    <p className="muted" role="status">{filtered.length} matching {filtered.length===1?'client':'clients'} · Filters apply together</p>
    {filtered.length?<div className="sf-client-directory-grid">{filtered.map(c=><article className="sf-client-summary" key={c.id}>
