@@ -1,3 +1,7 @@
+# v1.3.268 — Client payment status filter
+
+Owners can filter clients by the payment status shown on each card under Clients → Advanced filters. No migration.
+
 # v1.3.267 release handoff — Base prices on public membership cards
 
 Release source: v1.3.267
