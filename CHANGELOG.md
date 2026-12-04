@@ -1,3 +1,9 @@
+# v1.3.266 release handoff — Returning client booking identity
+
+Release source: v1.3.266
+
+Public booking reuses the verified client ID and existing registration when the saved first/last-name split differs from the booking form. Existing group-session approval and identity checks still apply. No migration.
+
 # v1.3.265 release handoff — Dismiss non-booking owner alerts
 
 Release source: v1.3.265
