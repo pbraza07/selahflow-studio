@@ -400,10 +400,11 @@ if(b.expectedPrice!==services.reduce((a:number,s:any)=>a+s.price,0)||b.expectedD
   if(!/^[A-Z]{2}([0-9]{4}|[0-9]{6})$/.test(number))throw Error('Enter your client membership ID or choose N/A.');
   const member=await db().prepare("SELECT m.billing_type,m.package_valid_days,m.carry_credit_out,m.carry_sessions_out,m.weekly_limit_override,m.credit_period_start,m.credit_period_end,m.paused_credit_until,m.customer_name,m.date_of_birth,m.status,m.sessions_included,m.sessions_used,m.paid_through,m.initial_paid_at,m.billing_start_override,p.weekly_sessions,p.credit_eligibility FROM customer_memberships m JOIN membership_plans p ON p.id=m.plan_id AND p.business_id=m.business_id JOIN businesses biz ON biz.id=m.business_id WHERE biz.owner_id=? AND m.member_number=? ORDER BY CASE WHEN m.status='active' THEN 0 ELSE 1 END,m.updated_at DESC,m.id LIMIT 1").bind(owner,number).first() as any;
   const customer=await db().prepare("SELECT c.first_name,c.last_name,c.date_of_birth FROM customer_booking_ids c JOIN businesses biz ON biz.id=c.business_id WHERE biz.owner_id=? AND c.member_number=?").bind(owner,number).first() as any;
-  if(!member&&!customer)throw Error('Membership ID was not found for this business.');
-  const expectedName=String(member?.customer_name||[customer?.first_name,customer?.last_name].join(' ')).trim().replace(/\s+/g,' ').toLowerCase();
+  const profile=!member&&!customer?await db().prepare('SELECT name,date_of_birth FROM business_client_profiles WHERE owner=? AND member_number=? AND deleted_at IS NULL AND archived=FALSE').bind(owner,number).first() as any:null;
+  if(!member&&!customer&&!profile)throw Error('Membership ID was not found for this business.');
+  const expectedName=String(member?.customer_name||profile?.name||[customer?.first_name,customer?.last_name].join(' ')).trim().replace(/\s+/g,' ').toLowerCase();
   if(expectedName!==String(b.name||'').trim().replace(/\s+/g,' ').toLowerCase())throw Error('Membership ID does not match the booking name.');
-  const storedDob=member?.date_of_birth||customer?.date_of_birth;
+  const storedDob=member?.date_of_birth||customer?.date_of_birth||profile?.date_of_birth;
   if(storedDob&&new Date(storedDob).toISOString().slice(0,10)!==String(b.dateOfBirth||''))throw Error('Membership ID and birth date do not match.');
   verifiedMembership=member;
  }
@@ -426,32 +427,34 @@ if(isPublic&&b.firstName&&b.lastName&&b.dateOfBirth){
   await client.query('BEGIN');
   const business=(await client.query("SELECT id,brand_primary,brand_background FROM businesses WHERE owner_id=$1 AND status='active'",[owner])).rows[0];
   if(!business)throw Error('Business not found.');
-  await client.query('SELECT pg_advisory_xact_lock(hashtext($1),hashtext($2))',[business.id,(firstName+'|'+lastName+'|'+dob).toLowerCase()]);
-  const existing=(await client.query("SELECT member_number FROM customer_booking_ids WHERE business_id=$1 AND lower(first_name)=lower($2) AND lower(last_name)=lower($3) AND date_of_birth=$4::date LIMIT 1",[business.id,firstName,lastName,dob])).rows[0];
-  if(existing){if(!/^[A-Z]{2}([0-9]{4}|[0-9]{6})$/.test(existing.member_number))throw Error('This legacy ID requires business review before booking.');issuedMemberNumber=existing.member_number;}
-  else{
-   const member=(await client.query("SELECT member_number FROM customer_memberships WHERE business_id=$1 AND lower(customer_name)=lower($2) AND date_of_birth=$3::date LIMIT 1",[business.id,firstName+' '+lastName,dob])).rows[0];
-   if(member){if(!/^[A-Z]{2}([0-9]{4}|[0-9]{6})$/.test(member.member_number))throw Error('This legacy ID requires business review before booking.');issuedMemberNumber=member.member_number;}
-   else{
-    issuedMemberNumber=await issueMemberId(client,{businessId:business.id,name:firstName+' '+lastName,firstName,lastName,dateOfBirth:dob});
-   }
-   await client.query("INSERT INTO customer_booking_ids(business_id,first_name,last_name,email,date_of_birth,phone,member_number) VALUES($1,$2,$3,$4,$5::date,$6,$7)",[business.id,firstName,lastName,String(b.email).toLowerCase(),dob,String(b.phone||''),issuedMemberNumber]);
-  }
-  // The client directory is not only appointment-derived: persist the first booking
-  // as a managed profile, and reuse that profile on all subsequent bookings.
+  await client.query('SELECT pg_advisory_xact_lock(hashtext($1))',[business.id+':member-id-allocation']);
   const normalizedName=(firstName+' '+lastName).trim().replace(/\s+/g,' ').toLowerCase();
+  if(b.notMember===false&&normalizedName!==String(b.name).trim().replace(/\s+/g,' ').toLowerCase())throw Error('Enter the saved first and last name for this client ID.');
+  if(b.notMember!==false){
+   const existing=(await client.query("SELECT member_number FROM customer_booking_ids WHERE business_id=$1 AND member_identity_key(first_name||' '||last_name,date_of_birth)=member_identity_key($2,$3::date) LIMIT 1",[business.id,firstName+' '+lastName,dob])).rows[0];
+   const member=existing||(await client.query("SELECT member_number FROM customer_memberships WHERE business_id=$1 AND member_identity_key(customer_name,date_of_birth)=member_identity_key($2,$3::date) LIMIT 1",[business.id,firstName+' '+lastName,dob])).rows[0];
+   issuedMemberNumber=member?.member_number||await issueMemberId(client,{businessId:business.id,name:firstName+' '+lastName,firstName,lastName,dateOfBirth:dob});
+  }
+  if(!/^[A-Z]{2}([0-9]{4}|[0-9]{6})$/.test(issuedMemberNumber))throw Error('This legacy ID requires business review before booking.');
+  const registrationIdentity=await memberRegistrationIdentity(client,business.id,issuedMemberNumber);
+  const savedBookingId=(await client.query('SELECT id FROM customer_booking_ids WHERE business_id=$1 AND member_number=$2',[business.id,issuedMemberNumber])).rows[0];
+  if(!savedBookingId){
+   await client.query("INSERT INTO customer_booking_ids(business_id,first_name,last_name,email,date_of_birth,phone,member_number,registration_identity) VALUES($1,$2,$3,$4,$5::date,$6,$7,$8::uuid)",[business.id,firstName,lastName,String(b.email).trim().toLowerCase(),dob,String(b.phone||'').slice(0,40),issuedMemberNumber,registrationIdentity]);
+  }
+  // Attach first bookings to the directory and keep linked profiles on their existing client ID.
   const contactEmail=String(b.email).trim().toLowerCase();
   const contactPhone=String(b.phone||'').trim().slice(0,40);
   const priorProfile=(await client.query(
-   "SELECT id FROM business_client_profiles WHERE owner=$1 AND deleted_at IS NULL AND (member_number=$2 OR (member_number IS NULL AND lower(trim(name))=$3 AND (lower(trim(email))=$4 OR (phone<>'' AND phone=$5)) AND (date_of_birth IS NULL OR date_of_birth=$6::date))) ORDER BY CASE WHEN member_number=$2 THEN 0 ELSE 1 END,created_at ASC LIMIT 1 FOR UPDATE",
+   "SELECT id,member_number FROM business_client_profiles WHERE owner=$1 AND deleted_at IS NULL AND (member_number=$2 OR (member_number IS NULL AND lower(trim(name))=$3 AND (lower(trim(email))=$4 OR (phone<>'' AND phone=$5)) AND (date_of_birth IS NULL OR date_of_birth=$6::date))) ORDER BY CASE WHEN member_number=$2 THEN 0 ELSE 1 END,created_at ASC LIMIT 1 FOR UPDATE",
    [owner,issuedMemberNumber,normalizedName,contactEmail,contactPhone,dob]
   )).rows[0];
-  if(priorProfile){
-   await client.query("UPDATE business_client_profiles SET member_number=$1,date_of_birth=COALESCE(date_of_birth,$2::date),phone=CASE WHEN trim(phone)='' THEN $3 ELSE phone END,archived=FALSE,updated_at=now() WHERE id=$4",
-    [issuedMemberNumber,dob,contactPhone,priorProfile.id]);
+  if(priorProfile?.member_number){
+   await client.query("UPDATE business_client_profiles SET date_of_birth=COALESCE(date_of_birth,$2::date),phone=CASE WHEN trim(phone)='' THEN $3 ELSE phone END,archived=FALSE,updated_at=now() WHERE owner=$1 AND id=$4",[owner,dob,contactPhone,priorProfile.id]);
+  }else if(priorProfile){
+   await client.query("UPDATE business_client_profiles SET member_number=$1,date_of_birth=COALESCE(date_of_birth,$2::date),phone=CASE WHEN trim(phone)='' THEN $3 ELSE phone END,archived=FALSE,updated_at=now(),registration_identity=COALESCE(registration_identity,$5::uuid) WHERE id=$4",[issuedMemberNumber,dob,contactPhone,priorProfile.id,registrationIdentity]);
   }else{
-   await client.query("INSERT INTO business_client_profiles(id,owner,name,email,phone,notes,import_columns,member_number,date_of_birth) VALUES($1,$2,$3,$4,$5,$6,$7::jsonb,$8,$9::date)",
-    [crypto.randomUUID(),owner,firstName+' '+lastName,contactEmail,contactPhone,'First online booking',JSON.stringify(customAnswers),issuedMemberNumber,dob]);
+   await client.query("INSERT INTO business_client_profiles(id,owner,name,email,phone,notes,import_columns,member_number,date_of_birth,registration_identity) VALUES($1,$2,$3,$4,$5,$6,$7::jsonb,$8,$9::date,$10::uuid)",
+    [crypto.randomUUID(),owner,firstName+' '+lastName,contactEmail,contactPhone,'First online booking',JSON.stringify(customAnswers),issuedMemberNumber,dob,registrationIdentity]);
   }
   await ensureParticipationWaiver(client,{businessId:business.id,memberNumber:issuedMemberNumber,config,services,input:b.waiver,primary:business.brand_primary,background:business.brand_background,audit:{ip:(req.headers.get('x-forwarded-for')||'').split(',').at(-1)?.trim(),userAgent:req.headers.get('user-agent')||''}});
   await client.query('COMMIT');

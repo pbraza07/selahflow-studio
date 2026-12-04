@@ -194,6 +194,21 @@ test('public booking creates protected owner records; exposes catalog only; reje
  await pg.query("UPDATE settings SET data=$1 WHERE owner='owner'",[JSON.stringify({...optionalConfig,services:optionalConfig.services.map(s=>({...s,requiresApproval:true}))})]);
  await assert.rejects(helpers.confirmBooking({pool,owner:'owner',services:optionalConfig.services.filter(s=>s.id==='barber'),staff:'privatehost',date:directDate,start:optionalSlots.at(-1),duration:30,buffer:optionalConfig.buffer,id:racedId,data:{...confirmedData},submissionOrigin:'https://studio.example'}),/Approval settings changed/);
  assert.equal((await pg.query('SELECT * FROM appointments WHERE id=$1',[racedId])).rows.length,0,'a concurrent owner approval change cannot be bypassed');
+ // Saved names can split a middle name differently from the booking form.
+ await pg.query("INSERT INTO customer_booking_ids(business_id,first_name,last_name,email,date_of_birth,member_number) VALUES('crawford-biz','Jordan Lee','Taylor','return@example.test','2000-02-03','JT020300')");
+ const returnDate=new Date(Date.now()+17*86400000).toISOString().slice(0,10);
+ const returnConfig={...optionalConfig,services:optionalConfig.services.map(s=>({...s,requiresApproval:true})),bookableSessions:[{id:'return-group',date:returnDate,staff:'privatehost',service:'barber',start:660,capacity:5,autoAssignStaff:true}]};
+ await pg.query("UPDATE settings SET data=$1 WHERE owner='owner'",[JSON.stringify(returnConfig)]);
+ const returningWithId={...directInput,key:crypto.randomUUID(),date:returnDate,start:660,sessionId:'return-group',firstName:'Jordan',lastName:'Lee Taylor',name:'Jordan Lee Taylor',email:'return@example.test',dateOfBirth:'2000-02-03',memberNumber:'JT020300',notMember:false};
+ const returned=await handler.studioPost(req(returningWithId,'198.51.100.93'),true);
+ assert.equal(returned.status,200,await returned.clone().text());
+ const returnedBooking=await returned.json();
+ assert.equal(returnedBooking.memberNumber,'JT020300');
+ assert.equal(returnedBooking.pending,true);
+ assert.equal(JSON.parse((await pg.query('SELECT details FROM booking_requests WHERE id=$1',[returnedBooking.id])).rows[0].details).sessionId,'return-group');
+ const wrongBirthdate=await handler.studioPost(req({...returningWithId,key:crypto.randomUUID(),dateOfBirth:'2000-02-04'},'198.51.100.93'),true);
+ assert.match((await wrongBirthdate.json()).error,/birth date do not match/);
+ assert.equal((await pg.query("SELECT count(*)::int n FROM customer_booking_ids WHERE member_number='JT020300'")).rows[0].n,1);
  const beforeHidden=(await pg.query('SELECT count(*)::int n FROM appointments')).rows[0].n;
  await pg.query("UPDATE settings SET data=$1 WHERE owner='owner'",[JSON.stringify({...optionalConfig,services:optionalConfig.services.map(s=>({...s,hiddenFromClients:true}))})]);
  const hiddenServices=(await (await handler.publicGet(new Request('https://studio.example/api/booking'))).json()).config;assert.deepEqual(hiddenServices.services,[]);assert.deepEqual(hiddenServices.bookableSessions,[]);
