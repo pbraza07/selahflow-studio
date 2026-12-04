@@ -79,9 +79,15 @@ export function registrationFieldCatalog(clients,formFields=[]){
   ...(field.options||[]),...(clients||[]).flatMap(c=>clientFieldValues(c,field.key))
  ])}));
 }
-export function filterRegistrationClients(clients,{search='',membershipLevel='',fieldKey='',fieldValue=''}={}){
+export function clientPaymentStatus(payments){
+ if(payments?.due?.length)return 'Pending payment';
+ if(payments?.methods?.length)return 'Active · Paid';
+ return 'No payment recorded';
+}
+export function filterRegistrationClients(clients,{paymentStatus='',search='',membershipLevel='',fieldKey='',fieldValue=''}={}){
  const q=text(search).toLowerCase(),level=text(membershipLevel),fieldQ=text(fieldValue).toLowerCase();
  return (clients||[]).filter(c=>{
+  if(paymentStatus&&clientPaymentStatus(c.cardPayments)!==paymentStatus)return false;
   const usable=hasUsableMembership({status:c.membershipStatus,sessionsIncluded:c.membershipDetails?.sessionsIncluded,sessionsUsed:c.membershipDetails?.sessionsUsed});
   if(level==='__no_active__'&&usable)return false;
   if(level&&level!=='__no_active__'&&(!usable||c.membershipName!==level))return false;
