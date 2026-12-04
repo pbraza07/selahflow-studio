@@ -4,6 +4,8 @@ Release source: v1.3.266
 
 Public booking reuses the verified client ID and existing registration when the saved first/last-name split differs from the booking form. Existing group-session approval and identity checks still apply. No migration.
 
+Verified LIVE in production December 4, 2026 at 11:49:12 AM Eastern via PR #226, application commit 0e07b219b786e637281b21b939471c125fc047e7, and Render deploy dep-dc9et8bm8hqs73e3t7qg. Health reported v1.3.266 and public booking and calendar checks passed. The group booking regression reproduced the original generic save error before the fix and passed afterward with an existing ID and pending approval. The birth date check passed. TypeScript, production build and focused tests passed. The full suite passed 836 of 851 tests with the same 15 failures as v1.3.265. No live booking was submitted for verification.
+
 # v1.3.265 release handoff — Dismiss non-booking owner alerts
 
 Release source: v1.3.265
