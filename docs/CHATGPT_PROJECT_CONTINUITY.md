@@ -1,3 +1,9 @@
+# v1.3.267 release handoff — Base prices on public membership cards
+
+Release source: v1.3.267
+
+The public membership and package cards show the base catalog price. The payment review still shows the processing fee and total due. No migration.
+
 # v1.3.266 release handoff — Returning client booking identity
 
 Release source: v1.3.266

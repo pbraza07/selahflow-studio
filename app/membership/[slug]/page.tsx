@@ -124,7 +124,7 @@ export default function MembershipEnrollment(){
      <div id="membership-plan-options" role={tabs.length?'tabpanel':undefined} aria-labelledby={tabs.length?'membership-type-'+groupTab:undefined}>
      {data.plans.length?<div className="sf-membership-plans">{visiblePlans.map((p:Plan)=><button key={p.id} type="button" aria-pressed={planId===p.id} className={planId===p.id?'selected':''} onClick={()=>{setPlanId(p.id);setAccept(false);setDiscount(null);setError('');requestId.current='';setStep(2);}}>
       <span><b translate="no">{p.name}</b>{p.badge&&<span className="sf-membership-plan-badge"><MembershipBadge membershipName={p.name} membershipStatus="active" sessionsIncluded={1} sessionsUsed={0} badge={p.badge}/></span>}<small>{p.description||(p.billingType==='package'?'One-time service package':'Recurring business membership')}</small><small>{p.usageSummary}</small><small>{p.creditSummary}</small></span>
-      <strong>{price(processingFeeQuote(p.priceCents,rate).totalCents)} <small>{p.billingType==='package'?'one-time':'/ '+(p.intervalCount||1)+' '+p.interval}</small></strong>
+      <strong>{price(p.priceCents)} <small>{p.billingType==='package'?'one-time':'/ '+(p.intervalCount||1)+' '+p.interval}</small></strong>
      </button>)}</div>:<p className="sf-membership-empty">No memberships are available yet. Contact the business for more information.</p>}
      </div>
      {data.plans.length>0&&<p className="sf-membership-warning">{data.registrationConfig?.pageContent?.membershipRequestNote||('Choose your membership and complete registration. No owner approval is required; benefits activate after payment is verified.')}</p>}
