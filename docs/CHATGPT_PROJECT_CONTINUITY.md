@@ -4,6 +4,8 @@ Release source: v1.3.267
 
 The public membership and package cards show the base catalog price. The payment review still shows the processing fee and total due. No migration.
 
+Verified LIVE in production December 4, 2026 at 11:56:32 AM Eastern via PR #227, application commit f9358f066c1a383a3246701b3261b7c603a2b337, and Render deploy dep-dc9f0kgae00c739fanvg. The production health endpoint and served membership bundle were verified. SoccerFit and S/C Club each have a $99 base price, and the 2.9% fee stays on the payment review. TypeScript, production build and nine focused checks passed. The full suite passed 836 of 851 tests with the same 15 failures as v1.3.266. No purchases were submitted for verification.
+
 # v1.3.266 release handoff — Returning client booking identity
 
 Release source: v1.3.266
