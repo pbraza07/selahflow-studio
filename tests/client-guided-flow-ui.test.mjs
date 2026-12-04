@@ -32,7 +32,7 @@ async function fixture(kind,{available=true,defer=false,processingFeeBps=0}={}){
  const config={slug:'example',name:'Example',open:8,close:18,policy:'Terms',processingFeeBps,services:[{id:'a',name:'Training',price:90,duration:30,paymentOptions:{online:true,onsite:true}},{id:'b',name:'Coaching',price:60,duration:30,paymentOptions:{online:true,onsite:true}}],staff:[{id:'coach',name:'Coach',role:'Trainer',services:['a','b'],bookingVisible:true}],theme:'sage'};
  globalThis.fetch=async(url,options={})=>{
   const body=options.body?JSON.parse(options.body):{};calls.push({url,body});
-  if(!options.method)return Response.json(kind==='booking'?{config}:{slug:'example',name:'Example',plans:[{id:'p',name:'Ten sessions',priceCents:10000,interval:'month',billingType:'package',usageSummary:'10 sessions',groupId:null}],groups:[],canPay:true,registrationConfig:{}});
+  if(!options.method)return Response.json(kind==='booking'?{config}:{slug:'example',name:'Example',processingFeeBps,plans:[{id:'p',name:'Ten sessions',priceCents:10000,interval:'month',billingType:'package',usageSummary:'10 sessions',groupId:null}],groups:[],canPay:true,registrationConfig:{}});
   if(body.action==='session_calendar')return Response.json({days:[{date:'2030-05-10',sessions:[{id:'session',service:'a',staff:'coach',start:600,name:'Scheduled Training',staffName:'Coach',staffVisible:true,autoAssignStaff:true,capacity:4,remaining:2}]}]});
   if(body.action==='calendar')return Response.json({days:[]});
   if(body.action==='availability'){
@@ -53,8 +53,11 @@ async function fixture(kind,{available=true,defer=false,processingFeeBps=0}={}){
  return {state,calls,scrolled,click,change,cleanup:async()=>{await act(async()=>reactRoot.unmount());dom.window.close();for(const k of names){if(old[k])Object.defineProperty(globalThis,k,old[k]);else delete globalThis[k];}}};
 }
 test('offer selection advances to details, focuses the step and preserves entered values on Back',async()=>{
- const f=await fixture('membership');try{
-  await f.click('Ten sessions');assert.equal(document.activeElement.getAttribute('aria-label'),'Membership or package step 2 of 2');
+ const f=await fixture('membership',{processingFeeBps:290});try{
+  assert.match(document.querySelector('.sf-membership-plans button strong').textContent,/\$100\.00/);
+  assert.doesNotMatch(document.querySelector('.sf-membership-plans').textContent,/\$102\.90/);
+  await f.click('Ten sessions');
+  assert.match(document.querySelector('.sf-membership-order').textContent,/\$102\.90.*\$2\.90 processing fee/);assert.equal(document.activeElement.getAttribute('aria-label'),'Membership or package step 2 of 2');
   assert.equal(f.scrolled.at(-1).options.behavior,'instant');
   const field=[...document.querySelectorAll('input')].find(e=>e.required&&e.type==='text');await f.change(field,'Alex');
   await f.click('Choose another plan');assert.equal(document.activeElement.getAttribute('aria-label'),'Membership or package step 1 of 2');
