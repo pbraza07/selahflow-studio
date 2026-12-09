@@ -5,21 +5,35 @@ import {PGlite} from '@electric-sql/pglite';
 import {computeDayAvailability} from '../server/session-scheduling.mjs';
 import {confirmBooking,serviceCapacityOpen} from '../server/booking-approvals.mjs';
 const service={id:'private',name:'Private Session',duration:60,price:90,maxSlots:6,shareTeamSlots:true};
-const config={open:9,close:18,buffer:15,services:[service],staff:[{id:'coach',services:['private']}],bookableSessions:[]};
+const other={...service,id:'other',name:'Other Session',duration:30,maxSlots:2};
+const config={open:9,close:18,buffer:15,services:[service,other],staff:[{id:'coach',services:['private','other']}],bookableSessions:[]};
 const date='2026-11-10';
 const booking=i=>({id:'b'+i,staff:'coach',start:600,duration:60,status:'Confirmed',data:JSON.stringify({serviceIds:['private']})});
-const day=(appointments,services=[service],reservedSlots=[])=>computeDayAvailability({config:{...config,services},date,staff:'coach',services,appointments,reservedSlots,today:'2026-11-01',nowMinutes:0,capacityOpen:serviceCapacityOpen});
+const day=(appointments,services=[service],reservedSlots=[])=>computeDayAvailability({config,date,staff:'coach',services,appointments,reservedSlots,today:'2026-11-01',nowMinutes:0,capacityOpen:serviceCapacityOpen});
 test('opted-in private time remains available until six bookings; legacy reservations, cancellation and other services are safe',()=>{
  for(let n=0;n<6;n++){const rows=Array.from({length:n},(_,i)=>booking(i));const result=day(rows,[service],n?[{minute:600,appointment:'b0'}]:[]);assert.ok(result.slots.includes(600));assert.equal(result.sessionAvailability[600].remaining,6-n);}
  const full=Array.from({length:6},(_,i)=>booking(i));assert.ok(!day(full).slots.includes(600));
  assert.ok(day(full.map((a,i)=>i===0?{...a,status:'Cancelled'}:a)).slots.includes(600));
  assert.ok(!day([booking(0)],[{...service,shareTeamSlots:false}]).slots.includes(600));
- assert.ok(!day([booking(0)]).slots.includes(615),'staggered starts remain exclusive');
- assert.ok(!day([{...booking(0),data:JSON.stringify({serviceIds:['other']})}]).slots.includes(600));
+ assert.ok(day([booking(0)]).slots.includes(615),'staggered starts can share capacity');
+ assert.ok(!day([{...booking(0),data:JSON.stringify({serviceIds:['unknown']})}]).slots.includes(600));
  assert.ok(!day([{...booking(0),data:JSON.stringify({serviceIds:['private'],sessionId:'group'})}]).slots.includes(600));
  assert.ok(!day([],[service],[600]).slots.includes(600),'unidentified slot locks remain exclusive');
- assert.ok(!day([{...booking(0),duration:90}]).slots.includes(600));
+ assert.ok(day([{...booking(0),duration:90}]).slots.includes(600));
  assert.ok(!day([booking(0)],[{...service,maxSlots:1}]).slots.includes(600));
+});
+test('different opted-in services share staggered times up to the lowest concurrent capacity',()=>{
+ const existing=booking(0);
+ const short={...existing,id:'other',start:615,duration:30,data:{serviceIds:['other']}};
+ const available=day([existing],[other],[{minute:615,appointment:'b0'}]);
+ assert.ok(available.slots.includes(615));
+ assert.equal(available.sessionAvailability[615].remaining,1);
+ assert.ok(!day([existing,short]).slots.includes(630));
+ assert.ok(!day([existing],[{...other,shareTeamSlots:false}]).slots.includes(615));
+ assert.ok(!day([existing,short],[other]).slots.includes(645),'preparation buffer counts toward team capacity');
+ const separated=[{...short,start:555},{...short,start:615}];
+ assert.ok(day(separated).slots.includes(570),'two appointments at different points need only one concurrent seat');
+ assert.ok(day(separated,[other]).slots.includes(600));
 });
 test('atomic confirmations enforce six seats with legacy slot locks, current policy and competing requests',async()=>{
  const db=new PGlite();try{
@@ -38,7 +52,11 @@ test('atomic confirmations enforce six seats with legacy slot locks, current pol
  await db.query('UPDATE settings SET data=$1',[JSON.stringify({...config,services:[{...service,shareTeamSlots:false}]})]);
  await assert.rejects(confirmBooking(options('stale-policy')),/already has another appointment/);
  await db.query('UPDATE settings SET data=$1',[JSON.stringify(config)]);
- await assert.rejects(confirmBooking({...options('staggered'),start:615}),/already has another appointment/);
+ await confirmBooking({...options('staggered'),start:615});
+ await db.query("UPDATE appointments SET status='Cancelled' WHERE id<>'legacy'");
+ const mixed={...options('mixed'),services:[other],start:615,duration:30,data:{serviceIds:['other']}};
+ await confirmBooking(mixed);
+ await assert.rejects(confirmBooking({...options('over-capacity'),start:630}),/reached shared capacity/);
  }finally{await db.close();}
 });
 
