@@ -2,7 +2,7 @@ import {sharedService,teamSlotRemaining,serviceRemaining} from './shared-service
 import {assertWeeklyMembershipBooking,recordNonCurrentWeeklyUsage,isCarriedMembershipMonth,pausedMembershipCoversDate,usesBookingCarryover} from './membership-weekly.mjs';
 import {businessDate,refreshMemberPeriod} from './membership-periods.mjs';
 import {membershipAllows} from './membership-eligibility.mjs';
-import {selectedSession,bookedSessionCount} from './session-scheduling.mjs';
+import {selectedSession,bookedSessionCount,appointmentData as storedAppointmentData} from './session-scheduling.mjs';
 import {loadOwnerMemberRoster,ownerAppointmentMember} from './owner-appointment-members.mjs';
 
 /**
