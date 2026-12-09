@@ -1,8 +1,8 @@
-import {sharedService,sharesServiceTime,serviceRemaining} from './shared-service-capacity.mjs';
+import {sharedService,teamSlotRemaining,serviceRemaining} from './shared-service-capacity.mjs';
 import {assertWeeklyMembershipBooking,recordNonCurrentWeeklyUsage,isCarriedMembershipMonth,pausedMembershipCoversDate,usesBookingCarryover} from './membership-weekly.mjs';
 import {businessDate,refreshMemberPeriod} from './membership-periods.mjs';
 import {membershipAllows} from './membership-eligibility.mjs';
-import {selectedSession,bookedSessionCount,overlaps,appointmentData as storedAppointmentData} from './session-scheduling.mjs';
+import {selectedSession,bookedSessionCount} from './session-scheduling.mjs';
 import {loadOwnerMemberRoster,ownerAppointmentMember} from './owner-appointment-members.mjs';
 
 /**
@@ -107,9 +107,10 @@ export async function changeAppointmentStatus(client,{owner,appointmentId,status
   const session=selectedSession(config,appointment.date,appointment.staff,services,appointment.start);
   const others=(await client.query("SELECT * FROM appointments WHERE owner=$1 AND date=$2 AND id<>$3 AND status NOT IN ('Cancelled','No-show')",[owner,appointment.date,appointmentId])).rows;
   const buffer=Number(config.buffer)||0;
-  if(others.some(a=>a.staff===appointment.staff&&overlaps(appointment.start,appointment.duration+buffer,a.start,a.duration+buffer)&&(!session||storedAppointmentData(a).sessionId!==session.id)&&(session||!sharesServiceTime(a,services,appointment.start,appointment.duration))))throw Error('This time has been rebooked. Resolve the conflicting appointment before correcting attendance.');
   if(session&&bookedSessionCount(others,session.id)>=session.capacity)throw Error('This session is now full. Resolve capacity before correcting attendance.');
   if(!session&&services.some(s=>serviceRemaining(others,s,appointment.start,appointment.duration)<=0))throw Error('Service capacity has been reached. Resolve capacity before correcting attendance.');
+  if(teamSlotRemaining(others,config.services||[],services,appointment.staff,appointment.start,appointment.duration,buffer,session?.id)===0)
+   throw Error('This time has been rebooked or shared capacity has been reached. Resolve capacity before correcting attendance.');
   if(!session&&!sharedService(services))for(let minute=appointment.start;minute<appointment.start+appointment.duration+buffer;minute+=15)await client.query('INSERT INTO slots(owner,date,staff,minute,appointment) VALUES($1,$2,$3,$4,$5)',[owner,appointment.date,appointment.staff,minute,appointmentId]);
  }
  const usage=await debitAppointmentMembershipSession(client,{

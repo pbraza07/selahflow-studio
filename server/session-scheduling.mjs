@@ -1,4 +1,4 @@
-import {sharedService,sharesServiceTime,serviceRemaining} from './shared-service-capacity.mjs';
+import {sharedService,sharedAppointmentService,teamSlotRemaining,serviceRemaining} from './shared-service-capacity.mjs';
 import {isBlocked} from './booking-blockouts.mjs';
 import {sessionInstances,recurrenceDates,recurringSessionForDate,validateRecurrence,originalSessionOccurrence} from './session-recurrence.mjs';
 /** Pure, business-scoped session and appointment availability helpers.
@@ -198,17 +198,13 @@ export function computeDayAvailability({config, date, staff, services, appointme
        start + duration + buffer <= config.close * 60; start += interval) {
     if (start < earliest || isBlocked(config,date,staff,start,duration+buffer)) continue;
     const session = matching.find(s => s.start === start);
-    const staffCollision = active.some(a =>
-      a.staff === staff &&
-      overlaps(start,duration+buffer,Number(a.start),Number(a.duration)+buffer) &&
-      (!session || appointmentData(a).sessionId !== session.id) &&
-      (session || !sharesServiceTime(a,services,start,duration))
-    );
+    const staffRemaining=teamSlotRemaining(active,config.services||[],services,staff,start,duration,buffer,session?.id);
+    const staffCollision=staffRemaining===0;
     const occupied = [...minutes].some(slot => {
       const t=typeof slot==='number'?slot:slot.minute;
       if(t<start||t>=start+duration+buffer)return false;
       const appointment=typeof slot==='object'?active.find(a=>a.id===slot.appointment):null;
-      return !appointment||!!session||!sharesServiceTime(appointment,services,start,duration);
+      return !appointment||!!session||!sharedService(services)||!sharedAppointmentService(appointment,config.services||[]);
     });
     if (session) {
       const remaining = sessionRemaining(session,active);
@@ -225,7 +221,7 @@ export function computeDayAvailability({config, date, staff, services, appointme
           capacityOpen(ordinaryAppointments,services,start,duration)){
         slots.push(start);
         const shared=sharedService(services);
-        if(shared)sessionAvailability[start]={remaining:serviceRemaining(ordinaryAppointments,shared,start,duration),capacity:shared.maxSlots,membershipCreditAllowed:shared.membershipCreditAllowed!==false};
+        if(shared)sessionAvailability[start]={remaining:Math.min(staffRemaining,serviceRemaining(ordinaryAppointments,shared,start,duration)),capacity:shared.maxSlots,membershipCreditAllowed:shared.membershipCreditAllowed!==false};
       }
     }
   }

@@ -2,7 +2,7 @@ import {bookingFee,processingFeeRate} from './processing-fee.mjs';
 import {debitAppointmentMembershipSession} from './appointment-membership-usage.mjs';
 import {randomUUID as sessionLedgerId} from 'node:crypto';
 import {applyPastMemberCredit,sessionHasEnded} from './past-session-override.mjs';
-import {sharedService,sharesServiceTime,serviceRemaining} from './shared-service-capacity.mjs';
+import {sharedService,sharedAppointmentService,teamSlotRemaining,serviceRemaining} from './shared-service-capacity.mjs';
 import {assertWorkspace} from './team-workspace-state.mjs';
 import {assertWeeklyMembershipBooking,membershipBookingActive,recordWeeklyOverrideBooking} from './membership-weekly.mjs';
 import {bookingDiscount} from './booking-discounts.mjs';
@@ -111,15 +111,12 @@ export async function confirmBooking(options){
    [owner,date])).rows;
   const bufferMinutes=Number(buffer)||0;
   const currentServices=services.map(s=>(config.services||[]).find(v=>v.id===s.id)||{...s,shareTeamSlots:false});
-  const conflictingStaff=existing.some(a=>a.staff===staff &&
-    overlaps(start,duration+bufferMinutes,Number(a.start),Number(a.duration)+bufferMinutes) &&
-    (!session || appointmentData(a).sessionId!==session.id) &&
-    (session || !sharesServiceTime(a,currentServices,start,duration)));
-  if(conflictingStaff)throw conflict('The selected team member already has another appointment at this time.');
+  if(teamSlotRemaining(existing,config.services||[],currentServices,staff,start,duration,bufferMinutes,session?.id)===0)
+   throw conflict('The selected team member already has another appointment or has reached shared capacity at this time.');
   const taken=await client.query(
    "SELECT a.start,a.duration,a.data FROM slots sl JOIN appointments a ON a.id=sl.appointment WHERE sl.owner=$1 AND sl.date=$2 AND sl.staff=$3 AND sl.minute >= $4 AND sl.minute < $5",
    [owner,date,staff,start,start+duration+bufferMinutes]);
-  if(taken.rows.some(x=>session?appointmentData(x).sessionId!==session.id:!sharesServiceTime(x,currentServices,start,duration)))
+  if(taken.rows.some(x=>session?appointmentData(x).sessionId!==session.id:!sharedService(currentServices)||!sharedAppointmentService(x,config.services||[])))
    throw conflict('The selected team member is no longer available. Choose another time.');
   if(session){
    if(!pastRosterId&&(start+duration+bufferMinutes > config.close*60 || start < config.open*60))
@@ -138,7 +135,7 @@ export async function confirmBooking(options){
    "INSERT INTO appointments(id,owner,date,staff,start,duration,data,status) VALUES($1,$2,$3,$4,$5,$6,$7,'Confirmed')",
    [id,owner,date,staff,start,duration,JSON.stringify(data)]);
   await recordWeeklyOverrideBooking(client,{member:weeklyMember,appointmentId:id,date});
-  // Scheduled groups and opted-in same-time services share the coach.
+  // Scheduled groups and opted-in overlapping services share the coach.
   // Exclusive appointments retain unique staff-minute slot locks.
   if(!session&&!sharedService(currentServices))for(let minute=start;minute<start+duration+bufferMinutes;minute+=15){
    await client.query('INSERT INTO slots(owner,date,staff,minute,appointment) VALUES($1,$2,$3,$4,$5)',
