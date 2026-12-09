@@ -1,3 +1,7 @@
+# v1.3.269 release handoff — Overlapping shared team bookings
+
+Release source: v1.3.269
+
 # v1.3.267 release handoff — Base prices on public membership cards
 
 Release source: v1.3.267

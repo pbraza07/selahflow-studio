@@ -1,4 +1,4 @@
-# v1.3.269 — Overlapping shared team bookings
+# v1.3.269 release handoff — Overlapping shared team bookings
 
 Services with shared team slots enabled can overlap on the same team member with different start times, durations, or service selections. The lowest concurrent capacity applies, including preparation time. Business-wide service capacity and scheduled group roster rules still apply. No migration.
 
