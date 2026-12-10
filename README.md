@@ -1,3 +1,9 @@
+# v1.3.271 release handoff — Remove saved test name from booking
+
+Release source: v1.3.271
+
+The public booking form clears the remembered Testing Testing name from browser storage and excludes it from future remembered names. No migration.
+
 # v1.3.270 release handoff — Public booking availability
 
 Release source: v1.3.270

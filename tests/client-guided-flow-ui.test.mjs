@@ -22,7 +22,7 @@ function load(file){
 }
 const root=fileURLToPath(new URL('../',import.meta.url));
 const Booking=load(resolve(root,'app/book/page.tsx')).default,Membership=load(resolve(root,'app/membership/[slug]/page.tsx')).default;
-async function fixture(kind,{available=true,defer=false,processingFeeBps=0,defaultCoach=false}={}){
+async function fixture(kind,{available=true,defer=false,processingFeeBps=0,defaultCoach=false,rememberedName}={}){
  const dom=new JSDOM('<div id="app"></div>',{url:'https://example.test/'+(kind==='booking'?'book':'membership')+'/example',pretendToBeVisual:true});
  const names=['window','document','navigator','Event','fetch','IS_REACT_ACT_ENVIRONMENT'],old=Object.fromEntries(names.map(k=>[k,Object.getOwnPropertyDescriptor(globalThis,k)]));
  for(const [k,v]of Object.entries({window:dom.window,document:dom.window.document,navigator:dom.window.navigator,Event:dom.window.Event,IS_REACT_ACT_ENVIRONMENT:true}))Object.defineProperty(globalThis,k,{value:v,configurable:true,writable:true});
@@ -46,6 +46,7 @@ async function fixture(kind,{available=true,defer=false,processingFeeBps=0,defau
   }
   throw Error('Unexpected write '+JSON.stringify(body));
  };
+ if(rememberedName)window.localStorage.setItem('selahflow:remembered-booking-name:example',rememberedName);
  const {createRoot}=await import('react-dom/client'),reactRoot=createRoot(document.querySelector('#app'));
  await act(async()=>reactRoot.render(React.createElement(kind==='booking'?Booking:Membership)));
  const click=async text=>{const button=[...document.querySelectorAll('button')].find(b=>b.textContent.includes(text));assert.ok(button,'Missing '+text);await act(async()=>button.click());};
@@ -136,4 +137,15 @@ test('selecting an assigned service previews an available day on the service scr
   assert.match(document.querySelector('.booking-service[aria-pressed=true]').textContent,/Available Fri, May 10/);
   assert.ok(f.calls.some(({body})=>body.action==='calendar'&&body.staff==='coach'&&body.services[0]==='b'));
  }finally{await f.cleanup();}
+});
+
+test('booking clears a remembered testing name while keeping ordinary remembered names',async()=>{
+ const storageKey='selahflow:remembered-booking-name:example';
+ for(const [name,expected] of [['  Testing   TESTING ',null],['Jordan Lee','Jordan Lee']]){
+  const f=await fixture('booking',{rememberedName:name});try{
+   await f.click('Scheduled Training');
+   assert.equal(window.localStorage.getItem(storageKey),expected);
+   assert.equal(document.querySelector('#public-confirm input[required]').value,expected?'Jordan':'');
+  }finally{await f.cleanup();}
+ }
 });
