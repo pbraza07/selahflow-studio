@@ -1,3 +1,9 @@
+# v1.3.270 release handoff — Public booking availability
+
+Release source: v1.3.270
+
+The booking page lists upcoming scheduled sessions at service selection and previews available days for selected services with an assigned team member. The scheduled-session list uses the same conflict and capacity checks as booking and honors explicit starts between regular booking intervals. No migration.
+
 # v1.3.269 release handoff — Overlapping shared team bookings
 
 Services with shared team slots enabled can overlap on the same team member with different start times, durations, or service selections. The lowest concurrent capacity applies, including preparation time. Business-wide service capacity and scheduled group roster rules still apply. No migration.

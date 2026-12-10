@@ -34,7 +34,7 @@ import {changeAppointmentStatus} from '../server/appointment-membership-usage.mj
 import {loadOwnerMemberRoster,decorateOwnerAppointments,ownerAppointmentMember,resolveOwnerBookingMember} from '../server/owner-appointment-members.mjs';
 import {bookableTeamLimit} from '../server/team-seat-policy.mjs';
 import {checkSubscriptionLimits,planEntitlements} from '../server/plan-entitlements.mjs';
-import {appointmentData,overlaps,easternClock,bookingDateRange,computeDayAvailability,selectedSession,sessionsForDate,sessionRemaining,validateBookableSessions,validateExistingSessionReservations} from '../server/session-scheduling.mjs';
+import {appointmentData,overlaps,easternClock,bookingDateRange,computeDayAvailability,selectedSession,sessionsForDate,validateBookableSessions,validateExistingSessionReservations} from '../server/session-scheduling.mjs';
 import {validateBookingFields,sanitizeBookingAnswers} from '../server/booking-custom-fields.mjs';
 import {validateApprovalVisibleFields} from '../server/booking-approval-display.mjs';
 import {requireOwner} from './auth';
@@ -321,13 +321,25 @@ if(b.action==='session_calendar'){
  const clock=easternClock();
  const lastFuture=new Date(Date.now()+366*86400000).toISOString().slice(0,10);
  const appointments=(await db().prepare("SELECT id,date,staff,start,duration,status,data FROM appointments WHERE owner=? AND date>=? AND date<=? AND status NOT IN ('Cancelled','No-show')").bind(owner,dates[0],dates[dates.length-1]).all()).results as any[];
+ const reservations=(await db().prepare('SELECT date,staff,minute,appointment FROM slots WHERE owner=? AND date>=? AND date<=?').bind(owner,dates[0],dates[dates.length-1]).all()).results as any[];
  return reply({timezone:'America/New_York',days:dates.map((date:string)=>{
   if(date<clock.date||date>lastFuture)return {date,sessions:[]};
-  const entries=sessionsForDate(config,date,undefined).map((session:any)=>{
-   const service=config.services.find((item:any)=>item.id===session.service);
-   const member=config.staff.find((item:any)=>item.id===session.staff);
-   return {id:session.id,start:session.start,service:session.service,...publicSessionTeam(config,session),name:service?.name||'Session',capacity:session.capacity,remaining:sessionRemaining(session,appointments.filter((a:any)=>a.date===date)),duration:session.duration};
-  }).filter((session:any)=>(date!==clock.date||session.start>clock.minutes)&&!isBlocked(config,date,session.staff,session.start,session.duration+(config.buffer||0)));
+  const appointmentsForDay=appointments.filter(a=>a.date===date);
+  const availabilityByHostAndService=new Map<string,ReturnType<typeof computeDayAvailability>>();
+  const entries=sessionsForDate(config,date,undefined).flatMap((session:any)=>{
+   const service=config.services.find((item:any)=>item.id===session.service&&item.hiddenFromClients!==true);
+   const qualified=config.staff.some((item:any)=>item.id===session.staff&&item.services.includes(session.service));
+   if(!service||!qualified||date===clock.date&&session.start<=clock.minutes||isBlocked(config,date,session.staff,session.start,session.duration+(config.buffer||0)))return [];
+   const key=JSON.stringify([session.staff,session.service]);
+   let available=availabilityByHostAndService.get(key);
+   if(!available){
+    available=computeDayAvailability({config,date,staff:session.staff,services:[service],appointments:appointmentsForDay,
+     reservedSlots:reservations.filter(slot=>slot.date===date&&slot.staff===session.staff),today:clock.date,nowMinutes:clock.minutes,capacityOpen:serviceCapacityOpen});
+    availabilityByHostAndService.set(key,available);
+   }
+   const remaining=available.sessions.find(row=>row.id===session.id)?.remaining??0;
+   return [{id:session.id,start:session.start,service:session.service,...publicSessionTeam(config,session),name:service.name,capacity:session.capacity,remaining,duration:session.duration}];
+  }).sort((a,b)=>a.start-b.start);
   return {date,sessions:entries};
  })});
 }

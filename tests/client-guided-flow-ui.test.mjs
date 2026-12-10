@@ -22,19 +22,19 @@ function load(file){
 }
 const root=fileURLToPath(new URL('../',import.meta.url));
 const Booking=load(resolve(root,'app/book/page.tsx')).default,Membership=load(resolve(root,'app/membership/[slug]/page.tsx')).default;
-async function fixture(kind,{available=true,defer=false,processingFeeBps=0}={}){
+async function fixture(kind,{available=true,defer=false,processingFeeBps=0,defaultCoach=false}={}){
  const dom=new JSDOM('<div id="app"></div>',{url:'https://example.test/'+(kind==='booking'?'book':'membership')+'/example',pretendToBeVisual:true});
  const names=['window','document','navigator','Event','fetch','IS_REACT_ACT_ENVIRONMENT'],old=Object.fromEntries(names.map(k=>[k,Object.getOwnPropertyDescriptor(globalThis,k)]));
  for(const [k,v]of Object.entries({window:dom.window,document:dom.window.document,navigator:dom.window.navigator,Event:dom.window.Event,IS_REACT_ACT_ENVIRONMENT:true}))Object.defineProperty(globalThis,k,{value:v,configurable:true,writable:true});
  Object.defineProperty(document,'visibilityState',{value:'visible',configurable:true});
  const scrolled=[];dom.window.HTMLElement.prototype.scrollIntoView=function(options){scrolled.push({element:this,options});};window.matchMedia=()=>({matches:true});
  const state={available,defer,release:null,fail:false,writeError:false,holdWrite:false,releaseWrite:null},calls=[];
- const config={slug:'example',name:'Example',open:8,close:18,policy:'Terms',processingFeeBps,services:[{id:'a',name:'Training',price:90,duration:30,paymentOptions:{online:true,onsite:true}},{id:'b',name:'Coaching',price:60,duration:30,paymentOptions:{online:true,onsite:true}}],staff:[{id:'coach',name:'Coach',role:'Trainer',services:['a','b'],bookingVisible:true}],theme:'sage'};
+ const config={slug:'example',name:'Example',open:8,close:18,policy:'Terms',processingFeeBps,services:[{id:'a',name:'Training',price:90,duration:30,paymentOptions:{online:true,onsite:true}},{id:'b',name:'Coaching',defaultStaffId:defaultCoach?'coach':'',price:60,duration:30,paymentOptions:{online:true,onsite:true}}],staff:[{id:'coach',name:'Coach',role:'Trainer',services:['a','b'],bookingVisible:true}],theme:'sage'};
  globalThis.fetch=async(url,options={})=>{
   const body=options.body?JSON.parse(options.body):{};calls.push({url,body});
   if(!options.method)return Response.json(kind==='booking'?{config}:{slug:'example',name:'Example',processingFeeBps,plans:[{id:'p',name:'Ten sessions',priceCents:10000,interval:'month',billingType:'package',usageSummary:'10 sessions',groupId:null}],groups:[],canPay:true,registrationConfig:{}});
   if(body.action==='session_calendar')return Response.json({days:[{date:'2030-05-10',sessions:[{id:'session',service:'a',staff:'coach',start:600,name:'Scheduled Training',staffName:'Coach',staffVisible:true,autoAssignStaff:true,capacity:4,remaining:2}]}]});
-  if(body.action==='calendar')return Response.json({days:[]});
+  if(body.action==='calendar')return Response.json({days:defaultCoach?[{date:'2030-05-10',available:3,sessions:[]}]:[]});
   if(body.action==='availability'){
    if(state.defer){state.defer=false;await new Promise(r=>state.release=r);}
    if(state.fail)return Response.json({error:'Unable to verify availability. Try another time.'},{status:400});
@@ -97,7 +97,7 @@ test('service cards keep base prices and only the service selection footer adds 
 });
 test('scheduled session waits for availability, then advances without making a booking',async()=>{
  const f=await fixture('booking',{defer:true});try{
-  await f.click('Training');await f.click('Continue to available times');await f.click('Scheduled Training');
+  await f.click('Scheduled Training');
   assert.equal(document.querySelector('#public-confirm'),null);assert.equal([...document.querySelectorAll('button')].find(b=>b.textContent.includes('Scheduled Training')).disabled,true);
   await act(async()=>f.state.release());assert.equal(document.activeElement.getAttribute('aria-label'),'Booking step 3 of 3');
   assert.equal(f.calls.some(c=>c.body.action==='book'),false);
@@ -127,5 +127,13 @@ test('registration errors focus feedback; retry submits once and focuses the pen
   await act(async()=>f.state.releaseWrite());
   assert.equal(document.activeElement.getAttribute('aria-label'),'Registration result');
   assert.match(document.activeElement.textContent,/Payment is still pending/);
+ }finally{await f.cleanup();}
+});
+
+test('selecting an assigned service previews an available day on the service screen',async()=>{
+ const f=await fixture('booking',{defaultCoach:true});try{
+  await f.click('Coaching');
+  assert.match(document.querySelector('.booking-service[aria-pressed=true]').textContent,/Available Fri, May 10/);
+  assert.ok(f.calls.some(({body})=>body.action==='calendar'&&body.staff==='coach'&&body.services[0]==='b'));
  }finally{await f.cleanup();}
 });
