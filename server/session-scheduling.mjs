@@ -184,34 +184,35 @@ export function computeDayAvailability({config, date, staff, services, appointme
   const minutes = new Set(reservedSlots || []);
   const slots = [];
   const sessionAvailability = {};
-  const fullSessions = matching.map(s => ({
-    id:s.id, date:s.date, staff:s.staff, service:s.service, start:s.start,
-    capacity:s.capacity,manuallyFull:s.manuallyFull===true,
-    remaining:isBlocked(config,date,staff,s.start,s.duration+(config.buffer||0))?0:sessionRemaining(s,active)
-  }));
-  if (date < today) return {slots,sessionAvailability,sessions:fullSessions,earliestStart:null,firstAvailable:null};
   const duration = services.reduce((n,s) => n + s.duration,0);
   const buffer = config.buffer || 0;
   const interval = [5,10,15,20,30,60].includes(config.bookingInterval)?config.bookingInterval:15;
   const earliest = date === today ? nextQuarterHour(nowMinutes,interval) : 0;
-  for (let start = Math.ceil(config.open * 60 / interval) * interval;
-       start + duration + buffer <= config.close * 60; start += interval) {
-    if (start < earliest || isBlocked(config,date,staff,start,duration+buffer)) continue;
+  const starts = new Set(matching.map(s=>s.start));
+  if(date>=today&&!sessionTimeRestricted(config,staff,services)){
+    for(let start=Math.ceil(config.open*60/interval)*interval;start+duration+buffer<=config.close*60;start+=interval)starts.add(start);
+  }
+  const fullSessions = [];
+  for (const start of [...starts].sort((a,b)=>a-b)) {
     const session = matching.find(s => s.start === start);
+    // Owner-configured starts are explicit and may fall between regular intervals.
+    const upcoming=date>today||date===today&&(session?start>nowMinutes:start>=earliest);
+    const fits=upcoming&&start>=config.open*60&&start+duration+buffer<=config.close*60&&!isBlocked(config,date,staff,start,duration+buffer);
+    if(!session&&!fits)continue;
     const staffRemaining=teamSlotRemaining(active,config.services||[],services,staff,start,duration,buffer,session?.id);
     const staffCollision=staffRemaining===0;
     const occupied = [...minutes].some(slot => {
       const t=typeof slot==='number'?slot:slot.minute;
       if(t<start||t>=start+duration+buffer)return false;
       const appointment=typeof slot==='object'?active.find(a=>a.id===slot.appointment):null;
-      return !appointment||!!session||!sharedService(services)||!sharedAppointmentService(appointment,config.services||[]);
+      return !appointment||(session?appointmentData(appointment).sessionId!==session.id:!sharedService(services)||!sharedAppointmentService(appointment,config.services||[]));
     });
     if (session) {
-      const remaining = sessionRemaining(session,active);
-      sessionAvailability[start] = {remaining,capacity:session.capacity,id:session.id,membershipCreditAllowed:session.membershipCreditAllowed!==false};
-      if (remaining > 0 && !occupied && !staffCollision) slots.push(start);
+      const remaining = fits&&!occupied&&!staffCollision ? sessionRemaining(session,active) : 0;
+      fullSessions.push({id:session.id,date,staff,service:session.service,start,capacity:session.capacity,manuallyFull:session.manuallyFull===true,remaining});
+      if(upcoming)sessionAvailability[start] = {remaining,capacity:session.capacity,id:session.id,membershipCreditAllowed:session.membershipCreditAllowed!==false};
+      if (remaining > 0) slots.push(start);
     } else {
-      if(sessionTimeRestricted(config,staff,services))continue;
       const reservedForSession = allSessions.some(s =>
         overlaps(start,duration+buffer,s.start,s.duration+buffer));
       const otherGroupBooking = groupAppointments.some(a => a.staff === staff &&

@@ -89,3 +89,15 @@ test('restoring a no-show cannot overfill shared private service capacity',async
  await assert.rejects(changeAppointmentStatus(client,{owner:'owner',appointmentId:'restore',status:'Checked in'}),/Service capacity has been reached/);
  assert.deepEqual(writes,[]);
 });
+
+test('scheduled sessions outside the regular slot interval remain bookable and report real availability',()=>{
+ const scheduled={...config,bookingInterval:60,bookableSessions:[{id:'group',date,staff:'coach',service:service.id,start:615,capacity:8}]};
+ const availability=appointments=>computeDayAvailability({config:scheduled,date,staff:'coach',services:[service],
+  appointments,reservedSlots:[],today:'2026-11-01',nowMinutes:0,capacityOpen:serviceCapacityOpen});
+ const open=availability([{...booking(0),data:{sessionId:'group'}}]);
+ assert.deepEqual(open.slots,[615]);
+ assert.equal(open.sessions[0].remaining,7);
+ const blocked=availability([booking(0)]);
+ assert.deepEqual(blocked.slots,[]);
+ assert.equal(blocked.sessions[0].remaining,0);
+});
