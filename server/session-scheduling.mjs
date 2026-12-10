@@ -177,7 +177,7 @@ export function bookingDateRange(anchor, mode) {
   });
 }
 export function computeDayAvailability({config, date, staff, services, appointments, reservedSlots, today, nowMinutes, capacityOpen}) {
-  const active = (appointments || []).filter(activeAppointment);
+  const active = (appointments || []).filter(a => (!a.date || a.date === date) && activeAppointment(a));
   const groupAppointments = active.filter(a => appointmentData(a).sessionId);
   const allSessions = sessionsForDate(config,date,staff);
   const matching = allSessions.filter(x => services.length === 1 && x.service === services[0].id);
