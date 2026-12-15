@@ -429,9 +429,10 @@ const deleteOwnerBooking:DeleteOwnerBooking=async(appointment,onError=setSchedul
  const result=await action({action:'deleteAppointments',ids:[appointment.id],bookingRequest:appointment.bookingRequest===true},onError);
  if(result){
   setAppointmentDetail(null);
-  await refresh();
   window.dispatchEvent(new Event('selahflow:schedule-booking-deleted'));
-  setToast(appointment.bookingRequest?'Booking request deleted.':'Appointment deleted.');
+  await refresh();
+  const message=appointment.bookingRequest?'Booking request deleted.':'Appointment deleted.';
+  setToast(message+(result.creditsRestored===1?' Membership session credit restored.':result.creditsRestored>1?' Membership session credits restored.':''));
  }
  return !!result;
 };
@@ -747,7 +748,7 @@ return <div className="app-shell" data-business-slug={publicSlug||businessSlug} 
      return <article className="sf-roster-client" role="listitem" key={client.bookingId||i}>
      {isAppointment&&<><OwnerOnsitePayment appointment={booking} config={config} onChanged={refresh}/><AttendanceActions appointment={booking} busy={busy} onStatus={(a,s)=>void status(a,s)}/></>}
      <div className="sf-roster-client-top"><div><strong>{i+1}. <span translate="no">{client.name}</span></strong><span className="sf-roster-status">{client.status}</span></div><small>Booking #{client.bookingId.slice(0,8)}</small></div>
-     {isAppointment&&!['Cancelled','Declined'].includes(client.status)&&<button type="button" className="outline" disabled={busy} style={{margin:'12px 0',minHeight:42}} onClick={()=>void removeRosterCustomer(client)}>Remove customer</button>}
+     {isAppointment&&!['Cancelled','Declined'].includes(client.status)&&<button type="button" className="outline" disabled={busy} style={{margin:'12px 0',minHeight:42}} onClick={()=>void removeRosterCustomer(client)}>Cancel booking</button>}
      {view==='Calendar'&&booking&&<button type="button" className="outline" onClick={()=>{setRosterSelection(null);openAppointmentDetail(booking);}}>{booking.bookingRequest?'View request':'View appointment'}</button>}
      {view==='Calendar'&&booking&&<button type="button" className="outline" disabled={busy} onClick={()=>void deleteOwnerBooking(booking)}>{booking.bookingRequest?'Delete booking request':'Delete this appointment'}</button>}
      <dl className="sf-roster-client-details">

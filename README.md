@@ -1,3 +1,9 @@
+# v1.3.275 release handoff — Synchronize session deletion with client history
+
+Release source: v1.3.275
+
+Owners can delete individual bookings directly from the client session history. Schedule and client deletion update history and membership balances using the same appointment transaction. Migration 120 preserves referral records when an appointment is deleted.
+
 # v1.3.274 release handoff — Waiver checkbox in Schedule
 
 Release source: v1.3.274

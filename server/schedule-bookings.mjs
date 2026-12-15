@@ -41,15 +41,22 @@ export async function deleteScheduleBooking(pool,{owner,id,bookingRequest=false}
    [owner,id]
   );
   if(payment.rowCount)throw Error('Check or cancel the open card payment before deleting this booking.');
+  let creditsRestored=0;
   if(bookingRequest){
    await client.query('DELETE FROM booking_requests WHERE owner_id=$1 AND id=$2',[owner,id]);
   }else{
+   // The appointment trigger reverses only this booking's debits, in their original periods.
+   const debit=await client.query(
+    "SELECT count(*)::int AS count FROM membership_session_ledger l JOIN businesses b ON b.id=l.business_id WHERE b.owner_id=$1 AND l.appointment_id=$2 AND l.event_type='session_used'",
+    [owner,id]
+   );
+   creditsRestored=debit.rows[0].count;
    await client.query('DELETE FROM slots WHERE owner=$1 AND appointment=$2',[owner,id]);
    await client.query('DELETE FROM booking_requests WHERE owner_id=$1 AND appointment_id=$2',[owner,id]);
    await client.query('DELETE FROM appointments WHERE owner=$1 AND id=$2',[owner,id]);
   }
   await client.query('COMMIT');
-  return {ok:true,deleted:1};
+  return {ok:true,deleted:1,creditsRestored};
  }catch(error){await client.query('ROLLBACK');throw error;}
  finally{client.release();}
 }

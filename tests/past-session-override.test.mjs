@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import {readFile,readdir} from 'node:fs/promises';
 import {PGlite} from '@electric-sql/pglite';
 import {pastSessionOverride,sessionHasEnded,pastMemberVisits,applyPastMemberCredit} from '../server/past-session-override.mjs';
+import {deleteScheduleBooking} from '../server/schedule-bookings.mjs';
+import {buildClientDirectory} from '../server/client-history.mjs';
 import {confirmBooking} from '../server/booking-approvals.mjs';
 import {changeAppointmentStatus} from '../server/appointment-membership-usage.mjs';
 import {computeDayAvailability} from '../server/session-scheduling.mjs';
@@ -49,6 +51,24 @@ test('removing a charged participant reverses only their posted debit and never 
   await f.db.query("DELETE FROM appointments WHERE id='visit'");
   assert.equal((await f.db.query('SELECT sessions_used FROM customer_memberships')).rows[0].sessions_used,2);
   assert.equal((await f.db.query("SELECT id FROM membership_session_ledger WHERE event_type='session_used'")).rows.length,0);
+ }finally{await f.close();}
+});
+
+test('owner deletion removes the visit from client history and restores only its recorded membership debit',async()=>{
+ const f=await fixture();try{
+  await transaction(f.db,()=>applyPastMemberCredit(f.db,args));
+  await f.db.query("INSERT INTO marketplace_referrals(id,business_id,appointment_id,customer_fingerprint,fee_cents,status) VALUES('referral','biz','visit','fingerprint',500,'earned')");
+  const pool={connect:async()=>f.db};
+  const history=async()=>buildClientDirectory((await f.db.query("SELECT * FROM appointments WHERE owner='owner'")).rows,{services:[],staff:[]},'owner');
+  assert.equal((await history())[0].history[0].id,'visit');
+  assert.equal((await f.db.query("SELECT sessions_used FROM customer_memberships WHERE id='member'")).rows[0].sessions_used,1);
+  await assert.rejects(deleteScheduleBooking(pool,{owner:'other',id:'visit'}),/already removed/);
+  assert.deepEqual(await deleteScheduleBooking(pool,{owner:'owner',id:'visit'}),{ok:true,deleted:1,creditsRestored:1});
+  assert.equal((await history()).length,0);
+  assert.equal((await f.db.query("SELECT sessions_used FROM customer_memberships WHERE id='member'")).rows[0].sessions_used,0);
+  assert.deepEqual((await f.db.query("SELECT appointment_id,fee_cents,status FROM marketplace_referrals WHERE id='referral'")).rows,[{appointment_id:null,fee_cents:500,status:'earned'}]);
+  await assert.rejects(deleteScheduleBooking(pool,{owner:'owner',id:'visit'}),/already removed/);
+  assert.equal((await f.db.query("SELECT sessions_used FROM customer_memberships WHERE id='member'")).rows[0].sessions_used,0);
  }finally{await f.close();}
 });
 

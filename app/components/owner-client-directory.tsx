@@ -96,6 +96,7 @@ export default function OwnerClientDirectory({onBook,slug,onOpenPayments,onAtten
  const [removedSelection,setRemovedSelection]=useState<string[]>([]);
  const [showWaivers,setShowWaivers]=useState(false);
  const [showRemoved,setShowRemoved]=useState(false),[actionBusy,setActionBusy]=useState(''),[actionError,setActionError]=useState('');
+ const [deletingVisit,setDeletingVisit]=useState('');
  const [removing,setRemoving]=useState<Client|null>(null);
  const loadSequence=useRef(0);
  const reload=useCallback(async(background=false)=>{
@@ -110,13 +111,19 @@ export default function OwnerClientDirectory({onBook,slug,onOpenPayments,onAtten
   }catch(e){if(request===loadSequence.current)setError((e as Error).message);}finally{if(request===loadSequence.current)setBusy(false);}
  },[]);
  useEffect(()=>{const timer=window.setInterval(()=>{if(!document.hidden)void reload(true);},15000);const focus=()=>void reload(true);window.addEventListener('focus',focus);return()=>{clearInterval(timer);window.removeEventListener('focus',focus);};},[reload]);
- useEffect(()=>{void reload();const changed=()=>void reload();window.addEventListener('selahflow:booking-reviewed',changed);window.addEventListener('selahflow:memberships-updated',changed);
-  return ()=>{window.removeEventListener('selahflow:booking-reviewed',changed);window.removeEventListener('selahflow:memberships-updated',changed);};},[reload]);
+ useEffect(()=>{void reload();const changed=()=>void reload();window.addEventListener('selahflow:booking-reviewed',changed);window.addEventListener('selahflow:memberships-updated',changed);window.addEventListener('selahflow:schedule-booking-deleted',changed);
+  return ()=>{window.removeEventListener('selahflow:booking-reviewed',changed);window.removeEventListener('selahflow:memberships-updated',changed);window.removeEventListener('selahflow:schedule-booking-deleted',changed);};},[reload]);
  const registrationFields=useMemo(()=>registrationFieldCatalog(clients,formFields) as {key:string;label:string;type:string;options:string[]}[],[clients,formFields]);
  const membershipLevels=useMemo(()=>[...new Set(clients.map(c=>c.membershipName).filter((name):name is string=>!!name))].sort((a,b)=>a.localeCompare(b)),[clients]);
  const chosenField=registrationFields.find(field=>field.key===filterField);
  const filtered=useMemo(()=>filterRegistrationClients(clients,{search,paymentStatus,membershipLevel,fieldKey:filterField,fieldValue:filterValue}) as Client[],[clients,search,paymentStatus,membershipLevel,filterField,filterValue]);
  const resetFilters=()=>{setSearch('');setPaymentStatus('');setMembershipLevel('');setFilterField('');setFilterValue('');};
+ async function deleteVisit(visit:Visit,name:string){
+  setDeletingVisit(visit.id);setActionError('');
+  try{
+   await onDeleteBooking({id:visit.id,name,date:visit.date,start:visit.time,bookingRequest:visit.bookingRequest},setActionError);
+  }finally{setDeletingVisit('');}
+ }
  const selected=clients.find(c=>c.id===selectedId);
  const visited=selected?selected.history.filter(v=>!attendedOnly||v.attended):[];
  const totalAttended=clients.reduce((n,c)=>n+c.attendedSessions,0);
@@ -232,11 +239,7 @@ export default function OwnerClientDirectory({onBook,slug,onOpenPayments,onAtten
   {importMessage&&<p role="status" className="notice">{importMessage}</p>}
   {busy&&<p role="status" className="muted">Loading client attendance and services…</p>}
   <div className="sf-client-directory-tools"><button type="button" className="outline" onClick={()=>setDirectoryView(directoryView==='clients'?'bookings':'clients')}>{directoryView==='clients'?'View all appointments':'Back to clients'}</button></div>
-  {directoryView==='bookings'?<OwnerBookingStatus bookings={bookingRows} onDelete={async(booking,onError)=>{
-   const deleted=await onDeleteBooking(booking,onError);
-   if(deleted)await reload(true);
-   return deleted;
-  }}/>:selected?<>
+  {directoryView==='bookings'?<OwnerBookingStatus bookings={bookingRows} onDelete={onDeleteBooking}/>:selected?<>
    <div className="sf-client-detail-nav">
     <button type="button" className="outline" onClick={()=>{setSelectedId(null);setAttendedOnly(false);}}><ArrowLeft size={17}/> Back to clients</button>
     <div className="sf-client-management-buttons">
@@ -330,7 +333,8 @@ export default function OwnerClientDirectory({onBook,slug,onOpenPayments,onAtten
       <td>{v.sessionType}</td><td>{v.staff||'—'}</td>
       <td><span className={'sf-client-visit-status '+(v.attended?'attended':v.status==='No-show'||v.status==='Cancelled'?'missed':'scheduled')}>{v.status}{v.attended?' · Attended':''}</span>
        {v.membershipCredits?.length?v.membershipCredits.map((credit,i)=><small key={i}>Credit used · {credit.plan}{credit.scope&&' · '+credit.scope}{credit.periodStart&&' ('+humanDate(credit.periodStart)+')'}</small>):v.attended&&selected.balances?.length?<small>No membership credit recorded</small>:null}
-       <details><summary>+ Booking timeline</summary>{v.paymentEmailStatus&&<p>Payment link email · {v.paymentEmailStatus.replaceAll('_',' ')}{v.paymentEmailAt&&' · '+new Date(v.paymentEmailAt).toLocaleString()}</p>}{v.bookingTimeline?.map((entry,i)=><p key={i}>{entry.status}{entry.at?' · '+new Date(entry.at).toLocaleString():''}</p>)}</details></td><td><span style={{color:v.paymentTracking==='completed'?'#167347':'#b42318',fontWeight:700}}>{v.paymentTracking==='completed'?'Completed':'Pending'}</span></td>
+       <details><summary>+ Booking timeline</summary>{v.paymentEmailStatus&&<p>Payment link email · {v.paymentEmailStatus.replaceAll('_',' ')}{v.paymentEmailAt&&' · '+new Date(v.paymentEmailAt).toLocaleString()}</p>}{v.bookingTimeline?.map((entry,i)=><p key={i}>{entry.status}{entry.at?' · '+new Date(entry.at).toLocaleString():''}</p>)}</details>
+       {!v.sample&&<button type="button" className="outline small" disabled={!!deletingVisit} onClick={()=>void deleteVisit(v,v.customerName||selected.name)}>{deletingVisit===v.id?'Deleting…':v.bookingRequest?'Delete booking request':'Delete appointment'}</button>}</td><td><span style={{color:v.paymentTracking==='completed'?'#167347':'#b42318',fontWeight:700}}>{v.paymentTracking==='completed'?'Completed':'Pending'}</span></td>
       <td>{money(v.quotedPrice)}</td>
      </tr>)}</tbody></SortableTable></div></ExpandableDetailsGroup>:<p className="sf-client-empty">No {attendedOnly?'attended':'recorded'} sessions to show.</p>}
    </section>
