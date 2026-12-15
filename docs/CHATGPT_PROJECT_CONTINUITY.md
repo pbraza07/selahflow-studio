@@ -1,3 +1,9 @@
+# v1.3.274 release handoff — Waiver checkbox in Schedule
+
+Release source: v1.3.274
+
+Owners adding customers to a scheduled session can request a private waiver signing link when the service requires a waiver and no signature is on file. Upcoming bookings with a pending waiver require a signature before check-in or completion. No migration.
+
 # v1.3.273 release handoff — Full membership session history
 
 Release source: v1.3.273
