@@ -297,6 +297,10 @@ if(b.action==='registration_latest_status'){
  if(!/^[A-Z]{2}([0-9]{4}|[0-9]{6})$/.test(memberNumber))return reply({error:'Enter your client membership ID.'},400);
  const ip=(req.headers.get('x-forwarded-for')||'unknown').split(',').at(-1)!.trim();
  if(!await takeLimit('latest-status-ip:'+owner+':'+tokenHash(ip),8)||!await takeLimit('latest-status-member:'+owner+':'+tokenHash(memberNumber),8))return reply({error:'Too many searches. Try again later.'},429);
+ if(b.historyOnly===true){
+  const {past}=await memberSessionStatus(getPool(),owner,memberNumber,config,new Date(),{allPast:true});
+  return reply({ok:true,history:past});
+ }
  const sessions=await memberSessionStatus(getPool(),owner,memberNumber,config);
  if(b.membershipOnly===true)return reply({ok:true,sessions,membership:await memberIdMembershipSummary(getPool(),owner,memberNumber)});
  const requests=(await db().prepare('SELECT status,date,details,appointment_id FROM booking_requests WHERE owner_id=? ORDER BY created_at DESC LIMIT 500').bind(owner).all()).results as any[];
