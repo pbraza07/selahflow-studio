@@ -1,3 +1,4 @@
+import {assertBookingWaiver} from './participation-waivers.mjs';
 import {sharedService,teamSlotRemaining,serviceRemaining} from './shared-service-capacity.mjs';
 import {assertWeeklyMembershipBooking,recordNonCurrentWeeklyUsage,isCarriedMembershipMonth,pausedMembershipCoversDate,usesBookingCarryover} from './membership-weekly.mjs';
 import {businessDate,refreshMemberPeriod} from './membership-periods.mjs';
@@ -98,6 +99,10 @@ export async function changeAppointmentStatus(client,{owner,appointmentId,status
    await client.query('UPDATE appointments SET data=$1 WHERE owner=$2 AND id=$3',
     [JSON.stringify({...appointmentData,memberNumber}),owner,appointmentId]);
   }
+ }
+ if(['Checked in','Completed'].includes(status)&&appointmentData.waiverFollowup?.status==='pending'&&appointmentData.waiverFollowup.requiredBeforeAttendance===true){
+  const row=(await client.query('SELECT data FROM settings WHERE owner=$1',[owner])).rows[0];
+  await assertBookingWaiver(client,{owner,config:storedAppointmentData(row),serviceIds:appointmentData.serviceIds||[],memberNumber});
  }
  // Reinstating a no-show must restore capacity safely before changing attendance.
  if(attendanceCorrection&&appointment.staff&&appointment.date){

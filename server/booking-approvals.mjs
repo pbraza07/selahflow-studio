@@ -59,11 +59,18 @@ export async function confirmBooking(options){
   if(options.teamAccountId){const member=config.staff?.find(s=>s.id===staff),current=services.map(s=>config.services?.find(v=>v.id===s.id));if(!member||current.some((s,i)=>!s||!member.services?.includes(s.id)||s.price!==services[i].price||s.duration!==services[i].duration)||Number(config.buffer||0)!==Number(buffer||0))throw conflict('Team or service details changed. Refresh your calendar.');}
 
   const ownerPast=!!options.ownerNotificationOrigin&&!!data.pastSessionOverride&&!options.teamAccountId&&!options.submissionOrigin&&!pendingId&&sessionHasEnded({date,start,duration});
+  const pastRosterId=ownerPast&&options.pastRosterId===data.sessionId?options.pastRosterId:null;
+  const session=selectedSession(config,date,staff,services,start,pastRosterId);
+  if(pastRosterId&&(!session||session.duration!==duration))throw conflict('This session changed or was removed. Reopen it from Schedule.');
+  const ownerRoster=!!session&&!!options.ownerNotificationOrigin&&!options.teamAccountId&&!options.submissionOrigin&&!pendingId;
+  const sendWaiver=ownerRoster&&typeof options.rosterWaiverEmail==='boolean'?options.rosterWaiverEmail:ownerPast;
   const waiverInput={owner,config,serviceIds:services.map(s=>s.id),memberNumber:data.memberNumber};
-  const waiverStatus=ownerPast?await bookingWaiverStatus(client,waiverInput):null;
-  const deferredWaiver=ownerPast&&waiverStatus.required&&!waiverStatus.signed;
-  if(deferredWaiver)data.waiverFollowup={status:'pending',requestedAt:new Date().toISOString(),reason:'Owner recorded a past visit; signature requested afterward'};
-  if(!ownerPast)await assertBookingWaiver(client,waiverInput);
+  const waiverStatus=sendWaiver?await bookingWaiverStatus(client,waiverInput):null;
+  const deferredWaiver=!!waiverStatus?.required&&!waiverStatus.signed;
+  if(deferredWaiver)data.waiverFollowup={status:'pending',requestedAt:new Date().toISOString(),
+   reason:ownerPast?'Owner recorded a past visit; signature requested afterward':'Owner requested a waiver for an upcoming session',
+   ...(!ownerPast?{requiredBeforeAttendance:true}:{})};
+  if(!sendWaiver)await assertBookingWaiver(client,waiverInput);
   if(options.autoConfirmRequest)throw conflict('Owner approval is required before payment.');
   if(options.submissionOrigin){
    const current=services.map(s=>(config.services||[]).find(v=>v.id===s.id));
@@ -88,9 +95,6 @@ export async function confirmBooking(options){
    if(!member||!current.every(s=>member.services.includes(s.id))||current.reduce((n,s)=>n+s.duration,0)!==duration||!data.membershipCovered&&Math.round(current.reduce((n,s)=>n+Number(s.price),0)*100)!==Math.round(Number(data.price)*100))throw conflict('Service details changed. Contact the business before paying.');
    if(date<clock.date||date===clock.date&&start<=clock.minutes||start<config.open*60||start+duration+Number(buffer||0)>config.close*60)throw conflict('This booking time is no longer available. Choose another appointment.');
   }
-  const pastRosterId=ownerPast&&options.pastRosterId===data.sessionId?options.pastRosterId:null;
-  const session=selectedSession(config,date,staff,services,start,pastRosterId);
-  if(pastRosterId&&(!session||session.duration!==duration))throw conflict('This session changed or was removed. Reopen it from Schedule.');
   // Today's availability settings do not change when the selected past occurrence took place.
   if(!pastRosterId&&isBlocked(config,date,staff,start,duration+(Number(buffer)||0)))throw conflict('This date and time is blocked by the business. Choose another time.');
   const sessionId=data?.sessionId || null;

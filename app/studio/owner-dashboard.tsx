@@ -126,6 +126,7 @@ const [rosterError,setRosterError]=useState(''),[rosterUseCredit,setRosterUseCre
 const rosterBookingKey=useRef('');
 const [rosterCoupon,setRosterCoupon]=useState('');
 const [rosterWeekly,setRosterWeekly]=useState(false);
+const [rosterWaiverEmail,setRosterWaiverEmail]=useState<boolean|null>(null);
 const [rosterClient,setRosterClient]=useState({...emptyOwnerBookingClient}),[rosterLookup,setRosterLookup]=useState('');
 const [rosterAddOpen,setRosterAddOpen]=useState(false);
 const [appointmentListOpen,setAppointmentListOpen]=useState(false);
@@ -257,6 +258,7 @@ async function addRosterCustomer(){
  const result=await action({
   action:'book',key:rosterBookingKey.current,weeklyOverride:rosterWeekly,sessionId:rosterIsPast?selectedRosterSession.id:undefined,
   memberNumber:rosterClient.memberNumber,dateOfBirth:rosterClient.dateOfBirth,
+  rosterWaiverEmail:rosterService.requiresWaiver===true?(rosterWaiverEmail??rosterIsPast):undefined,
   applyPastMembership:rosterIsPast&&rosterUseCredit&&rosterCredit.covered,
   couponCode:rosterCoupon,pastSessionOverride:rosterIsPast,
   overrideReason:rosterOverrideReason.trim()||'Owner recorded a past session from Schedule',
@@ -268,7 +270,8 @@ async function addRosterCustomer(){
  if(result?.ok){
   resetRosterAdd();
   await refresh();
-  setToast(result.membershipUsage?'Customer checked in and one membership session used.':'Customer added to this session.');
+  const message=result.membershipUsage?'Customer checked in and one membership session used.':'Customer added to this session.';
+  setToast(message+(result.waiverFollowup?.status==='pending'?' Waiver signing email queued.':''));
  }
 }
 async function removeRosterCustomer(client:Any){
@@ -277,7 +280,7 @@ async function removeRosterCustomer(client:Any){
  if(result?.ok){await refresh();setToast('Customer removed and seat released.');}
 }
 function resetRosterAdd(){
- setRosterWeekly(false);setRosterClient({...emptyOwnerBookingClient});setRosterLookup('');
+ setRosterWeekly(false);setRosterWaiverEmail(null);setRosterClient({...emptyOwnerBookingClient});setRosterLookup('');
  setRosterUseCredit(true);setRosterCoupon('');setRosterOverrideReason('');
  setRosterError('');setRosterAnswers({});setRosterAddOpen(false);
  rosterBookingKey.current=crypto.randomUUID();
@@ -726,6 +729,10 @@ return <div className="app-shell" data-business-slug={publicSlug||businessSlug} 
   <label>Note (optional)<input minLength={5} maxLength={500} value={rosterOverrideReason} onChange={e=>setRosterOverrideReason(e.target.value)}/></label>
  </fieldset>}
  <RegistrationFields config={config} form="booking" customOnly sessionId={selectedRosterSession.id} serviceIds={[selectedRosterSession.service]} values={{}} answers={rosterAnswers} onValue={()=>{}} onAnswer={(id,value)=>setRosterAnswers(a=>({...a,[id]:value}))}/>
+ {rosterService?.requiresWaiver===true&&<div>
+  <label className="sf-toggle-row"><input type="checkbox" checked={rosterWaiverEmail??rosterIsPast} disabled={busy} onChange={e=>setRosterWaiverEmail(e.target.checked)}/> Email a waiver signing link</label>
+  <small className="muted">If a signed waiver is missing, send a private link to the email above. Leave unchecked to require a signed waiver before adding the customer.</small>
+ </div>}
  {rosterError&&<p className="sf-session-reschedule-error" role="alert">{rosterError}</p>}
  <button type="submit" className="primary" disabled={busy||!rosterClient.name.trim()||!rosterClient.email.trim()||!!rosterClient.memberNumber&&rosterLookup!=='loaded'}>{busy?'Saving…':'Confirm and add customer'}</button>
  </form>}

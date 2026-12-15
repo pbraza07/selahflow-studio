@@ -4,6 +4,7 @@ import {readFile,readdir} from 'node:fs/promises';
 import {createRequire} from 'node:module';
 import ts from 'typescript';
 import {PGlite} from '@electric-sql/pglite';
+import {changeAppointmentStatus} from '../server/appointment-membership-usage.mjs';
 import {confirmBooking} from '../server/booking-approvals.mjs';
 import {previewBookingWaiver,signBookingWaiver} from '../server/booking-waiver-invitations.mjs';
 import {processBookingReceipts} from '../server/booking-receipts.mjs';
@@ -36,6 +37,26 @@ test('future, public and team bookings still require an existing signed waiver',
  const variants=[{ownerNotificationOrigin:null},{date:'2099-01-02'},{submissionOrigin:'https://example.test'}];
  for(const changes of variants)await assert.rejects(confirmBooking({...f.booking,...changes,applyPastMembership:false,data:{...f.booking.data}}),/signed participation waiver/);
  assert.equal((await f.db.query('SELECT * FROM appointments')).rows.length,0);assert.equal((await f.db.query('SELECT * FROM booking_waiver_invitations')).rows.length,0);
+ }finally{await f.pg.close();}
+});
+test('owner roster checkbox queues a waiver and requires a signature before future attendance',async()=>{
+ const f=await fixture();try{
+ const date='2099-01-02',service=f.booking.services[0];
+ const config={open:8,close:20,services:[service],staff:[{id:'coach',services:['training']}],
+  bookableSessions:[{id:'group',date,staff:'coach',service:'training',start:600,capacity:4}]};
+ await f.db.query('UPDATE settings SET data=$1',[JSON.stringify(config)]);
+ const {pastSessionOverride,...data}=f.booking.data;
+ const booking={...f.booking,date,applyPastMembership:false,data:{...data,sessionId:'group'}};
+ await assert.rejects(confirmBooking({...booking,rosterWaiverEmail:false}),/signed participation waiver/);
+ const created=await confirmBooking({...booking,rosterWaiverEmail:true});
+ assert.equal(created.waiverFollowup.status,'pending');
+ const token=await f.token(),input={slug:'test-club',token};
+ const mark=()=>f.transaction(()=>changeAppointmentStatus(f.db,{owner:'owner',appointmentId:'visit',status:'Checked in',eventId:'checkin',ledgerId:'ledger',createdAt:new Date().toISOString()}));
+ await assert.rejects(mark(),/signed participation waiver/);
+ const preview=await f.transaction(()=>previewBookingWaiver(f.db,input));
+ await f.transaction(()=>signBookingWaiver(f.db,{...input,dateOfBirth:'2015-01-01',
+  signature:{signature:'Parent Example',role:'parent',date:waiverToday(),accepted:true,version:preview.document.version,documentHash:preview.document.hash}}));
+ assert.equal((await mark()).ok,true);
  }finally{await f.pg.close();}
 });
 test('private link enforces tenant, contact, expiry, current text, birth date and guardian signing without changing attendance or credits',async()=>{
