@@ -13,5 +13,10 @@ test('limits each side of the Eastern start time, scopes IDs, and includes pendi
  const {past,upcoming}=await memberSessionStatus(db,'business','AB1001',{services:[{name:'Training',category:'Soccer'}]},new Date('2026-11-19T15:00:00Z'));
  assert.deepEqual(past.map(s=>s.start),[600,540,480,420,360]);
  assert.deepEqual(upcoming.map(s=>s.start),[604,660,720,780,840]);
+ const full=await memberSessionStatus(db,'business','AB1001',{},new Date('2026-11-19T15:00:00Z'),{allPast:true});
+ assert.deepEqual(full.past.map(s=>s.start),[600,540,480,420,360,300,240,180,120,60]);
+ assert.deepEqual(full.upcoming.map(s=>s.start),upcoming.map(s=>s.start));
+ const other=await memberSessionStatus(db,'other','AB1001',{},new Date('2026-11-19T16:00:00Z'),{allPast:true});
+ assert.deepEqual(other.past.map(s=>s.start),[601]);
  assert.equal(upcoming[0].status,'Awaiting approval');assert.equal(past[0].serviceType,'Soccer');
 });

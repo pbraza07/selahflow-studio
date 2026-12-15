@@ -1,3 +1,9 @@
+# v1.3.273 release handoff — Full membership session history
+
+Release source: v1.3.273
+
+Check Membership Status can expand the last five sessions to the full past session history. The initial list and upcoming sessions remain compact. No migration.
+
 # v1.3.272 release handoff — Customer appointment rescheduling
 
 Release source: v1.3.272
