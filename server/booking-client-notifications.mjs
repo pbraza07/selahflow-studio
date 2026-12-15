@@ -7,7 +7,7 @@ import {getPool} from './database.mjs';
 import {tokenHash} from './security.mjs';
 import {paymentConfigured} from './membership-payments.mjs';
 import {validEmail,validE164,maskDestination,sendNotificationChannel} from './notification-delivery.mjs';
-import {bookingReceiptSnapshot,bookingReceiptMessage,queueBookingReceipt,processBookingReceipts} from './booking-receipts.mjs';
+import {bookingReceiptSnapshot,bookingReceiptMessage,bookingRescheduleEmailLink,queueBookingReceipt,processBookingReceipts} from './booking-receipts.mjs';
 import {processMembershipPaymentEmails} from './membership-payment-emails.mjs';
 
 const dataOf=x=>typeof x==='string'?JSON.parse(x):x||{};
@@ -18,7 +18,8 @@ export const clientSmsPhone=x=>{
 };
 async function enqueue(db,row,event,link,origin){
  const data=dataOf(row.data),receipt=await bookingReceiptSnapshot(db,{owner:row.owner,bookingId:data.bookingRequestId||row.id,date:row.date,start:row.start,duration:row.duration,staff:row.staff,data,origin,pending:false});
- const message=bookingReceiptMessage(receipt,{event,paymentLink:link});
+ const rescheduleLink=await bookingRescheduleEmailLink(db,{owner:row.owner,bookingId:row.id},receipt);
+ const message=bookingReceiptMessage(receipt,{event,paymentLink:link,rescheduleLink});
  for(const channel of ['email','sms']){
   const destination=channel==='email'?String(data.email||'').trim():clientSmsPhone(data.phone);
   await db.query('INSERT INTO booking_client_messages(id,booking_id,event_type,channel,destination,destination_masked,message) VALUES($1,$2,$3,$4,$5,$6,$7::jsonb) ON CONFLICT(booking_id,event_type,channel) DO NOTHING',[randomUUID(),row.id,event,channel,destination,destination?maskDestination(destination,channel):'',JSON.stringify(message)]);

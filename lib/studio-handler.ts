@@ -1,3 +1,4 @@
+import {createRescheduleLink,rescheduleBookingRecord,rescheduleEligible} from '../server/client-reschedule.mjs';
 import {bookingFee,processingFeeRate} from '../server/processing-fee.mjs';
 import {deleteScheduleBooking,listScheduleRequests} from '../server/schedule-bookings.mjs';
 import {memberSessionStatus} from '../server/member-session-status.mjs';
@@ -76,7 +77,7 @@ export async function ownerGet(req:Request){
   return reply({error:(e as Error).message==='AUTH_REQUIRED'?'Please sign in.':'Business data is unavailable or this business is waiting for approval.'},(e as Error).message==='AUTH_REQUIRED'?401:503);
  }
 }
-export async function studioPost(req:Request,isPublic=false,isTeam=false){try{if(!validOrigin(req))return reply({error:'Invalid origin'},403);const raw=await req.text();if(raw.length>(isPublic?20000:120000))return reply({error:'Request too large.'},413);let b;try{b=JSON.parse(raw);}catch{return reply({error:'Invalid request.'},400);}if(!b||typeof b!=='object')return reply({error:'Invalid request.'},400);if(isPublic&&!['quote_booking_coupon','waiver_status','availability','book','calendar','session_calendar','verify_registration','registration_code_request','registration_email_lookup','registration_latest_status'].includes(b.action))return reply({error:'Action not permitted.'},403);const team=isTeam?await teamIdentity(getPool(),req):null;if(team){if(!['availability','book'].includes(b.action))return reply({error:'Action not permitted.'},403);if(b.staff&&b.staff!==team.staff_id)return reply({error:'You can only book your own calendar.'},403);b.staff=team.staff_id;if(b.key){const prior=await getPool().query('SELECT staff FROM appointments WHERE owner=$1 AND id=$2',[team.owner_id,b.key]);if(prior.rows[0]&&prior.rows[0].staff!==team.staff_id)return reply({error:'Booking reference unavailable.'},403);}}const {owner,config}=team?{owner:team.owner_id,config:JSON.parse(team.config)}:await context(req,isPublic);if(isPublic){if(b.website)return reply({error:'Unable to process request.'},400);const ip=(req.headers.get('x-forwarded-for')||'unknown').split(',').at(-1)!.trim();if(!await takeLimit('public:'+owner+':'+tokenHash(ip),120))return reply({error:'Too many requests. Please try again in 15 minutes.'},429);if(b.action==='book'){if(b.policyAccepted!==true)return reply({error:'Please accept the booking policy.'},400);if(!await takeLimit('book:'+owner+':'+tokenHash(ip),12))return reply({error:'Booking limit reached. Please contact the business.'},429);if(typeof b.email==='string'&&!await takeLimit('email:'+owner+':'+tokenHash(b.email.trim().toLowerCase()),6))return reply({error:'Too many booking requests for this email. Please contact the business.'},429);}}const audit=(kind:string,data:any)=>db().prepare('INSERT OR IGNORE INTO events(id,owner,created,kind,data) VALUES(?,?,?,?,?)').bind(typeof b.key==='string'&&/^[0-9a-f-]{36}$/.test(b.key)?b.key:crypto.randomUUID(),owner,new Date().toISOString(),kind,JSON.stringify(data));
+export async function studioPost(req:Request,isPublic=false,isTeam=false){try{if(!validOrigin(req))return reply({error:'Invalid origin'},403);const raw=await req.text();if(raw.length>(isPublic?20000:120000))return reply({error:'Request too large.'},413);let b;try{b=JSON.parse(raw);}catch{return reply({error:'Invalid request.'},400);}if(!b||typeof b!=='object')return reply({error:'Invalid request.'},400);if(isPublic&&!['quote_booking_coupon','waiver_status','availability','book','calendar','session_calendar','verify_registration','registration_code_request','registration_email_lookup','registration_latest_status','request_reschedule_link'].includes(b.action))return reply({error:'Action not permitted.'},403);const team=isTeam?await teamIdentity(getPool(),req):null;if(team){if(!['availability','book'].includes(b.action))return reply({error:'Action not permitted.'},403);if(b.staff&&b.staff!==team.staff_id)return reply({error:'You can only book your own calendar.'},403);b.staff=team.staff_id;if(b.key){const prior=await getPool().query('SELECT staff FROM appointments WHERE owner=$1 AND id=$2',[team.owner_id,b.key]);if(prior.rows[0]&&prior.rows[0].staff!==team.staff_id)return reply({error:'Booking reference unavailable.'},403);}}const {owner,config}=team?{owner:team.owner_id,config:JSON.parse(team.config)}:await context(req,isPublic);if(isPublic){if(b.website)return reply({error:'Unable to process request.'},400);const ip=(req.headers.get('x-forwarded-for')||'unknown').split(',').at(-1)!.trim();if(!await takeLimit('public:'+owner+':'+tokenHash(ip),120))return reply({error:'Too many requests. Please try again in 15 minutes.'},429);if(b.action==='book'){if(b.policyAccepted!==true)return reply({error:'Please accept the booking policy.'},400);if(!await takeLimit('book:'+owner+':'+tokenHash(ip),12))return reply({error:'Booking limit reached. Please contact the business.'},429);if(typeof b.email==='string'&&!await takeLimit('email:'+owner+':'+tokenHash(b.email.trim().toLowerCase()),6))return reply({error:'Too many booking requests for this email. Please contact the business.'},429);}}const audit=(kind:string,data:any)=>db().prepare('INSERT OR IGNORE INTO events(id,owner,created,kind,data) VALUES(?,?,?,?,?)').bind(typeof b.key==='string'&&/^[0-9a-f-]{36}$/.test(b.key)?b.key:crypto.randomUUID(),owner,new Date().toISOString(),kind,JSON.stringify(data));
 if(['quote_booking_coupon','calendar','availability','book'].includes(b.action)&&(!Array.isArray(b.services)||b.services.length!==1))throw Error('Choose one service per booking.');
 if(b.action==='quote_booking_coupon'){
  if(!Array.isArray(b.services)||!b.services.length||b.services.length>10||new Set(b.services).size!==b.services.length)throw Error('Choose valid services.');
@@ -269,6 +270,27 @@ if(b.action==='registration_email_lookup'){
   matches.push({reference:a.id,date:a.date,start:a.start,status:a.status,service:Array.isArray(d.services)?d.services.join(', '):'Session'});
  }
  return reply({ok:true,registrations:matches.slice(0,100)});
+}
+if(b.action==='request_reschedule_link'){
+ const memberNumber=String(b.memberNumber||'').trim().toUpperCase(),bookingId=String(b.bookingId||'').trim();
+ if(!/^[A-Z]{2}([0-9]{4}|[0-9]{6})$/.test(memberNumber)||!/^[a-zA-Z0-9_-]{1,100}$/.test(bookingId))throw Error('Check your client ID and select an upcoming session.');
+ const ip=(req.headers.get('x-forwarded-for')||'unknown').split(',').at(-1)!.trim();
+ if(!await takeLimit('reschedule-ip:'+owner+':'+tokenHash(ip),6)||!await takeLimit('reschedule-booking:'+owner+':'+tokenHash(bookingId),3))
+  return reply({error:'Too many requests. Try again later.'},429);
+ const pool=getPool();
+ const row=await rescheduleBookingRecord(pool,{owner,bookingId});
+ const message='If this appointment is eligible, a private reschedule link will be sent to the email on the booking.';
+ if(!row||!rescheduleEligible(row)||String(row.data.memberNumber||'').toUpperCase()!==memberNumber)return reply({ok:true,message});
+ const email=String(row.data.email||row.data.customerEmail||'').trim();
+ if(!validEmail(email))return reply({error:'No email is on file for this booking. Contact the business to reschedule.'},400);
+ const business=(await pool.query("SELECT id,name,slug FROM businesses WHERE owner_id=$1 AND status='active'",[owner])).rows[0];
+ if(!business)throw Error('Business is unavailable.');
+ const link=await createRescheduleLink(pool,{owner,bookingId,slug:business.slug,origin:trustedOrigin(req)});
+ const sent=await sendNotificationChannel('email',email,{subject:'Reschedule your appointment — '+business.name,
+  text:'Use this private link to pick a new time: '+link,
+  actions:[{label:'Reschedule appointment',url:link}]},undefined,undefined,{businessId:business.id,kind:'transactional-client'});
+ if(sent.status!=='submitted')return reply({error:'Unable to send the reschedule email. Try again or contact the business.'},503);
+ return reply({ok:true,message});
 }
 if(b.action==='registration_latest_status'){
  const memberNumber=String(b.memberNumber||'').trim().toUpperCase();
