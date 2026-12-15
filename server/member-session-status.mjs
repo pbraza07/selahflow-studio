@@ -23,7 +23,7 @@ export async function memberSessionStatus(db,owner,memberNumber,config,at=new Da
   SELECT * FROM past UNION ALL SELECT * FROM future
  `,[owner,memberNumber,date,minutes])).rows;
  const order=(a,b)=>a.date.localeCompare(b.date)||a.start-b.start||a.id.localeCompare(b.id);
- const project=row=>({date:row.date,start:row.start,duration:row.duration,status:row.status,...publicBookingServiceSummary(row.data,config)});
+ const project=row=>({...(row.upcoming&&['Confirmed','Scheduled','Awaiting approval'].includes(row.status)?{rescheduleBookingId:row.id}:{}),date:row.date,start:row.start,duration:row.duration,status:row.status,...publicBookingServiceSummary(row.data,config)});
  return {past:rows.filter(row=>!row.upcoming).sort((a,b)=>-order(a,b)).map(project),
   upcoming:rows.filter(row=>row.upcoming).sort(order).map(project)};
 }

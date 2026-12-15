@@ -1,3 +1,9 @@
+# v1.3.272 release handoff — Customer appointment rescheduling
+
+Release source: v1.3.272
+
+Transactional booking emails include a private rescheduling link. Customers can request a link from upcoming sessions in the membership status lookup. Open bookings can move to a compatible available slot without changing prices or approval status. No migration.
+
 # v1.3.271 release handoff — Remove saved test name from booking
 
 Release source: v1.3.271
