@@ -1,1 +1,1 @@
-{"name": "Iron & Amen", "short_name": "Iron & Amen", "start_url": "./", "display": "standalone", "background_color": "#101b17", "theme_color": "#101b17", "icons": [{"src": "iron-amen.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable"}], "id": "./"}
+{"name": "Iron & Amen", "short_name": "Iron & Amen", "start_url": "./", "display": "standalone", "background_color": "#101b17", "theme_color": "#101b17", "icons": [{"src": "iron-amen-cross.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable"}], "id": "./"}
