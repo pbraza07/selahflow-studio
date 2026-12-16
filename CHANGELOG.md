@@ -1,3 +1,9 @@
+# v1.3.277 release handoff — Scheduled sessions and waivers in the Service Catalog
+
+Release source: v1.3.277
+
+Owners can manage scheduled sessions and waiver requirements on each service card. The scheduled-only option limits availability to the service’s configured occurrences. Existing session links open the Service Catalog. Clients reuse the current signed waiver when their member ID and email match. No migration.
+
 # v1.3.276 — Owner check-in for separately booked visits
 
 Owners can check in a visit booked outside the membership without using credits or changing its payment status. No migration.

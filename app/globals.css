@@ -370,7 +370,6 @@ button:focus-visible,a:focus-visible{outline:3px solid #123F3A;outline-offset:3p
 .sf-settings-form[data-settings-tab="payments"] [data-sf-settings-group="payments"],
 .sf-settings-form[data-settings-tab="business"] [data-sf-settings-group="business"],
 .sf-settings-form[data-settings-tab="availability"] [data-sf-settings-group="availability"],
-.sf-settings-form[data-settings-tab="sessions"] [data-sf-settings-group="sessions"],
 .sf-settings-form[data-settings-tab="notifications"] [data-sf-settings-group="notifications"],
 .sf-settings-form[data-settings-tab="questions"] [data-sf-settings-group="questions"],
 .sf-settings-form[data-settings-tab="catalog"] [data-sf-settings-group="catalog"],
@@ -2326,3 +2325,9 @@ input[type="checkbox"]:focus-visible{outline:2px solid #236343;outline-offset:3p
 .sf-card-payment-active{background:#d7f5e4;color:#12512c}
 .sf-card-payment-pending{background:#fff0c7;color:#674000}
 .sf-card-payment>div{display:flex;align-items:center;gap:.45rem;flex-wrap:wrap}
+
+/* Session controls belong to the service that publishes them. */
+.sf-catalog-sessions{display:grid;gap:.65rem;border-top:1px solid var(--sf-border,var(--line));padding-top:.85rem;margin-top:.85rem;min-width:0}
+.sf-catalog-sessions h4,.sf-catalog-sessions p{margin:0}
+.sf-catalog-sessions .sf-inline-actions{display:flex;flex-wrap:wrap;gap:.5rem}
+.sf-catalog-session-list{display:grid;gap:.65rem;min-width:0}

@@ -48,7 +48,9 @@ export function sessionsForDate(config, date, staffId) {
 }
 /** Existing sessions default to scheduled starts only. Explicitly uncheck to allow other times. */
 export function sessionTimeRestricted(config,staff,services){
- return (config.bookableSessions||[]).some(s=>s.staff===staff&&services.some(service=>service.id===s.service)&&s.onlyScheduledTime!==false);
+ const selected=services.map(service=>(config.services||[]).find(item=>item.id===service.id)||service);
+ return selected.some(service=>service.scheduledSessionsOnly===true||
+  (config.bookableSessions||[]).some(session=>session.staff===staff&&session.service===service.id&&session.onlyScheduledTime!==false));
 }
 export function selectedSession(config, date, staffId, services, start, occurrenceId = null) {
   if (services.length !== 1) return null;

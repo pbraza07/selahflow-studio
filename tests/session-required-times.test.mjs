@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {computeDayAvailability} from '../server/session-scheduling.mjs';
+import {computeDayAvailability,sessionTimeRestricted,sessionsForDate} from '../server/session-scheduling.mjs';
 import {registrationQuestions,validateRegistrationQuestions,validateStandardRegistration} from '../server/registration-questions.mjs';
 import {sanitizeBookingAnswers} from '../server/booking-custom-fields.mjs';
 import {brandedEmailHtml} from '../server/branded-email.mjs';
@@ -13,6 +13,22 @@ test('existing scheduled sessions restrict times across dates; opting out restor
  assert.deepEqual(availability({...config,bookableSessions:[{...session,date:'2030-11-02'}]}),[]);
  assert.ok(availability({...config,bookableSessions:[{...session,staff:'other'}]}).includes(540));
 });
+test('a scheduled-only catalog service publishes its occurrences and blocks regular times for every host',()=>{
+ const service={id:'clinic',duration:30,scheduledSessionsOnly:true};
+ const config={open:9,close:18,buffer:0,services:[service],
+  bookableSessions:[{id:'clinic-series',date:'2030-11-01',staff:'coach',service:service.id,start:600,capacity:30,onlyScheduledTime:false,repeat:{frequency:'weekly',every:1,until:'2030-11-15'}}]};
+ const selection=[{id:service.id,duration:service.duration}];
+ const availability=(date,staff)=>computeDayAvailability({config,date,staff,services:selection,appointments:[],
+  reservedSlots:[],today:'2030-10-01',nowMinutes:0,capacityOpen:()=>true});
+ assert.deepEqual(availability('2030-11-02','coach').slots,[]);
+ assert.deepEqual(availability('2030-11-01','other-coach').slots,[]);
+ assert.deepEqual(availability('2030-11-08','coach').slots,[600]);
+ const [occurrence]=sessionsForDate(config,'2030-11-08');
+ assert.equal(availability('2030-11-08','coach').sessionAvailability[600].id,occurrence.id);
+ assert.equal(occurrence.capacity,30);
+ assert.equal(sessionTimeRestricted({...config,bookableSessions:[]},'coach',selection),true);
+});
+
 test('all session questions can be required or optional without changing other sessions',()=>{
  const config={bookableSessions:[{id:'one',questionRequired:{firstName:false,lastName:false,dateOfBirth:false,email:false,phone:true,question:false}},{id:'two'}],bookingCustomFields:[{id:'question',label:'Question',type:'text',required:true}]};
  validateRegistrationQuestions(config);

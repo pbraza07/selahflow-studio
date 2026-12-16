@@ -144,7 +144,7 @@ test('settings categories stay separated and offer an always-available Save cont
  const root=new URL('../',import.meta.url);
  const owner=await readFile(new URL('app/studio/owner-dashboard.tsx',root),'utf8');
  const css=await readFile(new URL('app/globals.css',root),'utf8');
- for(const category of ['business','availability','sessions','notifications','questions','catalog','team']){
+ for(const category of ['business','availability','notifications','questions','catalog','team']){
   assert.match(owner,new RegExp('data-sf-settings-group="'+category+'"'));
   assert.match(css,new RegExp('data-settings-tab="'+category+'"'));
  }

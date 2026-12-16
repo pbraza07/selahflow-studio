@@ -10,9 +10,10 @@ test('real owner dashboard renders everyday destinations and all existing naviga
 });
 test('session setup renders contained fields and phone category selector without reschedule controls',()=>{
  const html=renderWorkspace({view:'Settings'});
- for(const label of ['Choose what to update','Bookable sessions','Small Group Session','First session date','Remove session','Save business settings'])assert.ok(html.includes(label),label);
+ for(const label of ['Choose what to update','Service catalog','Scheduled sessions','First session date','Remove session','Save business settings'])assert.ok(html.includes(label),label);
  assert.doesNotMatch(html,/sf-session-change|KEEP ALL REGISTERED CUSTOMERS|sf-reschedule-dialog|Reschedule · keep customers/);
- assert.ok(html.indexOf('value="business"')<html.indexOf('value="sessions"'));
+ assert.ok(html.indexOf('value="business"')<html.indexOf('value="catalog"'));
+ assert.doesNotMatch(html,/<option value="sessions"/);
 });
 test('team calendar toolbar exposes share and preview with the public friendly profile URL',()=>{
  const html=renderWorkspace({team:true});

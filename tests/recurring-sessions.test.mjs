@@ -133,7 +133,7 @@ test('owner displays repeat frequency, every N days/weeks/months and inclusive e
  assert.match(owner,/Repeat every/);
  assert.match(owner,/End date \(inclusive\)/);
  assert.match(owner,/sf-session-recurrence-fields/);
- assert.match(owner,/sessionInstances\(config,d,staffId\)/);
+ assert.match(owner,/ownerCalendarSessions\(config,d,staffId\)/);
  assert.match(api,/validateExistingSessionReservations\(oldConfig,c,reservationRows\)/);
  assert.match(api,/sessionsForDate\(c,a.date,a.staff\)/);
  assert.match(api,/computeDayAvailability\(\{config/);
