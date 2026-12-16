@@ -568,6 +568,7 @@ if(b.action==='status'){
   await client.query('BEGIN');
   const result=await changeAppointmentStatus(client,{
    owner,appointmentId:b.id,status:b.status,weeklyOverride:!isPublic&&!isTeam&&b.weeklyOverride===true,
+   source:!isPublic&&!isTeam?'owner':undefined,
    ledgerId:crypto.randomUUID(),
    eventId:typeof b.key==='string'&&/^[0-9a-f-]{36}$/.test(b.key)?b.key:crypto.randomUUID(),
    createdAt:new Date().toISOString()

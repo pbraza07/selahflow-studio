@@ -1,3 +1,9 @@
+# v1.3.276 release handoff — Owner check-in for separately booked visits
+
+Release source: v1.3.276
+
+Owners can check in bookings saved outside membership coverage even when the member has exhausted their allowance. Check-in records attendance without deducting credits or altering payment status. No migration.
+
 # v1.3.275 release handoff — Synchronize session deletion with client history
 
 Release source: v1.3.275
