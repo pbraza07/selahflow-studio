@@ -98,3 +98,10 @@ function validSettings(x){
 }
 render();setInterval(tick,1000)
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js')
+
+if(location.hostname==='rep-gremlin.onrender.com'){
+ const notice=document.createElement('aside')
+ notice.className='box'
+ notice.innerHTML='<b>Iron &amp; Amen has a new address</b><p>To bring your workouts, export a backup from Guide here and restore it at the new address.</p><a href="https://iron-and-amen.onrender.com/">Open Iron &amp; Amen ↗</a>'
+ $('header').after(notice)
+}
