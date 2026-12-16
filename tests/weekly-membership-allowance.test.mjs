@@ -6,7 +6,7 @@ import ts from 'typescript';
 import {PGlite} from '@electric-sql/pglite';
 import {weeklyMembershipWindow,weeklyMonthCredits,validateWeeklySessions,assertWeeklyMembershipBooking,membershipBookingActive} from '../server/membership-weekly.mjs';
 import {applyManualPeriod} from '../server/manual-membership-period.mjs';
-import {refreshMemberPeriod} from '../server/membership-periods.mjs';
+import {businessDate,refreshMemberPeriod} from '../server/membership-periods.mjs';
 import {confirmBooking} from '../server/booking-approvals.mjs';
 import {recordMembershipPaidPeriod} from '../server/stripe-checkout.mjs';
 import {changeAppointmentStatus} from '../server/appointment-membership-usage.mjs';
@@ -101,6 +101,36 @@ test('weekly check-in/no-show is deducted once and uses the appointment week',as
  }finally{await pg.close();}
 });
 
+
+test('owner check-in records an outside-membership booking when weekly credits are exhausted',async()=>{
+ const {pg,db,book}=await fixture();try{
+  const today=businessDate(new Date()),start=today+'T12:00:00Z';
+  const end=new Date(Date.parse(start)+31*86400000).toISOString();
+  await pg.query("UPDATE customer_memberships SET initial_paid_at=$1,credit_period_start=$1,credit_period_end=$2,paid_through=$2 WHERE id='member'",[start,end]);
+  await book('covered-reservation',today);
+  const appointment={memberNumber:'MM010190',serviceIds:['training'],membershipCreditAllowed:true,price:30};
+  const add=(id,time,data)=>pg.query(
+   "INSERT INTO appointments(id,owner,date,staff,start,duration,status,data) VALUES($1,'owner',$2,'coach',$3,30,'Confirmed',$4)",
+   [id,today,time,JSON.stringify({...appointment,...data})]);
+  await add('separate-booking',660,{membershipCovered:false});
+  await add('covered-check-in',720,{membershipCovered:true,price:0});
+  const checkIn=async(id)=>{
+   await db.query('BEGIN');try{
+    const result=await changeAppointmentStatus(db,{owner:'owner',appointmentId:id,status:'Checked in',source:'owner',
+     eventId:id+'-event',ledgerId:id+'-ledger',createdAt:new Date().toISOString()});
+    await db.query('COMMIT');return result;
+   }catch(error){await db.query('ROLLBACK');throw error;}
+  };
+  assert.equal((await checkIn('separate-booking')).membershipDeducted,false);
+  assert.equal((await checkIn('separate-booking')).alreadyProcessed,true);
+  const visit=(await pg.query("SELECT status,data FROM appointments WHERE id='separate-booking'")).rows[0];
+  assert.equal(visit.status,'Checked in');
+  assert.deepEqual(JSON.parse(visit.data),{...appointment,membershipCovered:false});
+  await assert.rejects(checkIn('covered-check-in'),/per week/);
+  assert.equal((await pg.query("SELECT sessions_used FROM customer_memberships WHERE id='member'")).rows[0].sessions_used,0);
+  assert.equal((await pg.query("SELECT count(*)::int n FROM membership_session_ledger WHERE event_type='session_used'")).rows[0].n,0);
+ }finally{await pg.close();}
+});
 
 test('owner weekly override is strict, tenant scoped, audited, default off and reversible without payment changes',async()=>{
  const {pg,post,get}=await fixture();try{

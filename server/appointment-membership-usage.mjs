@@ -118,8 +118,9 @@ export async function changeAppointmentStatus(client,{owner,appointmentId,status
    throw Error('This time has been rebooked or shared capacity has been reached. Resolve capacity before correcting attendance.');
   if(!session&&!sharedService(services))for(let minute=appointment.start;minute<appointment.start+appointment.duration+buffer;minute+=15)await client.query('INSERT INTO slots(owner,date,staff,minute,appointment) VALUES($1,$2,$3,$4,$5)',[owner,appointment.date,appointment.staff,minute,appointmentId]);
  }
+ const separateOwnerCheckIn=source==='owner'&&status==='Checked in'&&appointmentData.membershipCovered===false;
  const usage=await debitAppointmentMembershipSession(client,{
-  owner,memberNumber,appointmentId,status,ledgerId,weeklyOverride,coveredCompletion:status==='Completed'&&appointmentData.membershipCovered===true,creditAllowed:appointmentData.membershipCreditAllowed!==false
+  owner,memberNumber,appointmentId,status,ledgerId,weeklyOverride,coveredCompletion:status==='Completed'&&appointmentData.membershipCovered===true,creditAllowed:appointmentData.membershipCreditAllowed!==false&&!separateOwnerCheckIn
  });
  if(appointmentData.membershipRenewalRequired && CREDIT_CONSUMING_STATUSES.has(status) && !usage.deducted && !usage.alreadyDeducted)
   throw Error('Renew the membership and verify service eligibility before recording this session against membership credits.');

@@ -1,3 +1,7 @@
+# v1.3.276 — Owner check-in for separately booked visits
+
+Owners can check in a visit booked outside the membership without using credits or changing its payment status. No migration.
+
 # v1.3.275 release handoff — Synchronize session deletion with client history
 
 Release source: v1.3.275
