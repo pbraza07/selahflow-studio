@@ -2,9 +2,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {filteredWorkspaceGroups,workspaceGroups,hasUnsavedWorkspaceChanges} from '../server/workspace-navigation.mjs';
 
-test('workspace search finds tools by purpose and preserves every existing destination',()=>{
+test('workspace search finds scheduled sessions in the Service Catalog',()=>{
  const all=workspaceGroups.flatMap(group=>group.items);
- assert.equal(all.length,16);assert.equal(new Set(all).size,16);
+ assert.equal(new Set(all).size,all.length);
+ assert.ok(!all.includes('Sessions'));
+ assert.deepEqual(filteredWorkspaceGroups('bookable sessions').flatMap(group=>group.items),['Services']);
  assert.deepEqual(filteredWorkspaceGroups('  PAYMENT  ').flatMap(group=>group.items),['Checkout','Reports','Payments','Settings']);
  assert.deepEqual(filteredWorkspaceGroups('booking rules').flatMap(group=>group.items),['Settings']);
  assert.equal(filteredWorkspaceGroups('does not exist').length,0);
