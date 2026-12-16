@@ -1,7 +1,7 @@
 import concurrent.futures,urllib.request,pathlib,shutil,base64
 p=pathlib.Path('public')
 p.mkdir(exist_ok=True)
-for f in ['index.html','app.js','manifest.webmanifest','sw.js','data.js']:
+for f in ['index.html','app.js','manifest.webmanifest','sw.js','data.js','catalog.js']:
  if pathlib.Path(f).exists():shutil.copy(f,p)
 if pathlib.Path('icon.txt').exists():(p/'icon.png').write_bytes(base64.b64decode(open('icon.txt').read()))
 def fetch(item):
@@ -17,3 +17,7 @@ def fetch(item):
     break
    except Exception as e:print(name,e,flush=True)
 with concurrent.futures.ThreadPoolExecutor(8) as pool:list(pool.map(fetch,enumerate(open('ids').read().splitlines())))
+expected = [p/f'{i}-{j}.jpg' for i, _ in enumerate(open('ids')) for j in range(2)]
+missing = [str(f) for f in expected if not f.is_file()]
+if missing:
+ raise SystemExit('Missing exercise photos: ' + ', '.join(missing))

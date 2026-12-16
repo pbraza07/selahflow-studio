@@ -1,4 +1,4 @@
-const key='gremlin-v1'
-self.oninstall=e=>e.waitUntil(caches.open(key).then(c=>c.addAll(['./','app.js','data.js','manifest.webmanifest','icon.png',...Array.from({length:52},(_,i)=>Math.floor(i/2)+'-'+i%2+'.jpg')])).then(()=>self.skipWaiting()))
+const key='gremlin-v2'
+self.oninstall=e=>e.waitUntil(caches.open(key).then(c=>c.addAll(['./','app.js','data.js','catalog.js','manifest.webmanifest','icon.png',...Array.from({length:172},(_,i)=>Math.floor(i/2)+'-'+i%2+'.jpg')])).then(()=>self.skipWaiting()))
 self.onactivate=e=>e.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(k=>k!==key).map(k=>caches.delete(k)))).then(()=>clients.claim()))
 self.onfetch=e=>{if(new URL(e.request.url).origin===location.origin)e.respondWith(caches.match(e.request).then(r=>r||fetch(e.request)))}
