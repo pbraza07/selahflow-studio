@@ -73,7 +73,7 @@ export async function debitAppointmentMembershipSession(client,{owner,memberNumb
 }
 
 /** Call within an open SQL transaction: status, audit, and membership debit commit together. */
-export async function changeAppointmentStatus(client,{owner,appointmentId,status,eventId,ledgerId,createdAt,source=undefined,weeklyOverride=false}){
+export async function changeAppointmentStatus(client,{owner,appointmentId,status,eventId,ledgerId,createdAt,source=/** @type {string|undefined} */ (undefined),weeklyOverride=false}){
  await client.query('SELECT pg_advisory_xact_lock(hashtext($1))',[owner+':schedule']);
  if(!['Checked in','Completed','Cancelled','No-show'].includes(status))throw Error('Invalid appointment status.');
  const appointment=(await client.query(
