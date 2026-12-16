@@ -3,7 +3,7 @@ p=pathlib.Path('public')
 p.mkdir(exist_ok=True)
 for f in ['index.html','app.js','manifest.webmanifest','sw.js','data.js','catalog.js']:
  if pathlib.Path(f).exists():shutil.copy(f,p)
-if pathlib.Path('icon.txt').exists():(p/'icon.png').write_bytes(base64.b64decode(open('icon.txt').read()))
+if pathlib.Path('icon.txt').exists():(p/'iron-amen.png').write_bytes(base64.b64decode(open('icon.txt').read()))
 def fetch(item):
  i,name=item
  for j in range(2):
