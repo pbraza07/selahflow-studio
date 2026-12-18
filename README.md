@@ -1,3 +1,9 @@
+# v1.3.279 release handoff — Select scheduled sessions from the availability calendar
+
+Release source: v1.3.279
+
+On the public booking page, tapping a daily, weekly or monthly date tile with one available matching scheduled session now selects that exact session card and uses the existing live availability check to advance to review. Multiple or mixed appointment choices remain explicit. Full, failed or mismatched availability cannot advance the booking. No booking or payment is submitted during selection. No migration.
+
 # v1.3.278 release handoff — Automatic recovery of paid membership renewals
 
 Release source: v1.3.278
