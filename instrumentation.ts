@@ -2,6 +2,8 @@ export async function register(){
  if(process.env.NEXT_RUNTIME==='nodejs'&&process.env.SELAHFLOW_MESSAGE_WORKER==='true'&&process.env.DATABASE_URL){
   const {startClientMessageWorker}=await import('./server/booking-client-notifications.mjs');
   startClientMessageWorker();
+  const {startMembershipRenewalWorker}=await import('./server/membership-renewal-worker.mjs');
+  startMembershipRenewalWorker();
   const {startAutomaticAttendanceWorker}=await import('./server/automatic-attendance.mjs');
   startAutomaticAttendanceWorker();
   const {startDailyPaymentReminderWorker}=await import('./server/daily-payment-reminders.mjs');

@@ -11,6 +11,7 @@ type MembershipBadgeProps={
  memberNumber?:string|null;
  membershipName?:string|null;
  membershipStatus?:string|null;
+ billingType?:string|null;
  sessionsIncluded?:number|null;
  sessionsUsed?:number|null;
  badge?:MembershipBadgeDesign|null;
@@ -35,12 +36,12 @@ export function membershipBadgeTheme(name:string){
  return {background:palette[hash%palette.length],Icon:BadgeCheck};
 }
 
-export default function MembershipBadge({memberNumber,membershipName,membershipStatus,sessionsIncluded,sessionsUsed,badge}:MembershipBadgeProps){
+export default function MembershipBadge({memberNumber,membershipName,membershipStatus,billingType,sessionsIncluded,sessionsUsed,badge}:MembershipBadgeProps){
  const id=String(memberNumber||'').trim().toUpperCase();
  const active=hasUsableMembership({status:membershipStatus,sessionsIncluded,sessionsUsed});
  const level=String(membershipName||'').trim();
  const state=membershipDisplayStatus({status:membershipStatus,sessionsIncluded,sessionsUsed});
- const statusLabel=active?'':(({pending_payment:'Payment pending',pending:'Pending',exhausted:'Sessions exhausted',expired:'Expired',canceled:'Canceled',cancelled:'Canceled',past_due:'Payment overdue'} as Record<string,string>)[state]||String(membershipStatus||'').replaceAll('_',' ')||'Inactive');
+ const statusLabel=active?'':(({pending_payment:'Payment pending',pending:'Pending',exhausted:'Sessions exhausted',expired:billingType==='membership'?'Renewal payment due':'Expired',canceled:'Canceled',cancelled:'Canceled',past_due:'Payment overdue'} as Record<string,string>)[state]||String(membershipStatus||'').replaceAll('_',' ')||'Inactive');
  if(!id&&!level)return null;
  const design=level?resolveMembershipBadge(badge):null;
  const theme=level?(design?{background:design.color,Icon:icons[design.icon]}:membershipBadgeTheme(level)):{background:'#f1f2f4',Icon:Hash};

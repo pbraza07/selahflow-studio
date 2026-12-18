@@ -24,7 +24,7 @@ import {displayAnswer,dateOnly} from '../../server/client-registration-fields.mj
 
 type Answer={id:string;label:string;value:string|boolean;type?:string};
 type MembershipAttendance={attended:number;noShows:number;other:number;balanceDifference:number};
-type MembershipDetails={registeredAt?:string|null;paidThrough?:string|null;lastPaidAt?:string|null;interval?:string;priceCents?:number;sessionsIncluded?:number;sessionsUsed?:number};
+type MembershipDetails={billingType?:string|null;registeredAt?:string|null;paidThrough?:string|null;lastPaidAt?:string|null;interval?:string;priceCents?:number;sessionsIncluded?:number;sessionsUsed?:number};
 type FormField={id:string;label:string;type:string;options?:string[]};
 type ClientCoupon={code:string;discountAmountUSD:number;duration?:string};
 export type Visit={membershipCredits?:{plan:string;periodStart:string|null;scope:string}[];sample?:boolean;bookingRequest?:boolean;paymentEmailStatus?:string;paymentEmailAt?:string;coupon?:ClientCoupon|null;
@@ -252,7 +252,7 @@ export default function OwnerClientDirectory({onBook,slug,onOpenPayments,onAtten
    <div className="sf-client-profile-tabs" role="group" aria-label="Client profile sections">{[{id:'History',label:'Overview'},{id:'Sessions',label:'Visits'},{id:'Membership',label:'Membership & Payments'},{id:'Details',label:'Details'}].map(tab=><button type="button" key={tab.id} className={profileTab===tab.id?'primary':'outline'} aria-pressed={profileTab===tab.id} onClick={()=>setProfileTab(tab.id)}>{tab.label}</button>)}</div>
    <article className="sf-client-profile">
     <div className="sf-client-profile-heading"><span className="sf-client-avatar" aria-hidden="true">{selected.name.split(' ').map(p=>p[0]).join('').slice(0,2).toUpperCase()}</span>
-     <div><h3 className="sf-client-name-membership"><span translate="no">{selected.name}</span><MembershipBadge memberNumber={selected.memberNumber} membershipName={selected.membershipName} membershipStatus={selected.membershipStatus} sessionsIncluded={selected.membershipDetails?.sessionsIncluded} sessionsUsed={selected.membershipDetails?.sessionsUsed} badge={selected.membershipBadge}/></h3><p><span translate="no">{selected.email||'No email recorded'}</span>{selected.phone?' · '+selected.phone:''}</p>
+     <div><h3 className="sf-client-name-membership"><span translate="no">{selected.name}</span><MembershipBadge memberNumber={selected.memberNumber} membershipName={selected.membershipName} membershipStatus={selected.membershipStatus} billingType={selected.membershipDetails?.billingType} sessionsIncluded={selected.membershipDetails?.sessionsIncluded} sessionsUsed={selected.membershipDetails?.sessionsUsed} badge={selected.membershipBadge}/></h3><p><span translate="no">{selected.email||'No email recorded'}</span>{selected.phone?' · '+selected.phone:''}</p>
       <span className="sf-client-profile-note">{selected.attendedSessions} sessions attended (all time) · {selected.paymentEmails??0} membership payment emails submitted</span></div>
     </div>
     {profileTab==='History'&&clientNotes(selected)}
@@ -267,7 +267,7 @@ export default function OwnerClientDirectory({onBook,slug,onOpenPayments,onAtten
       <div><small>Phone number</small><b translate="no">{selected.phone||'Not provided'}</b></div>
       <div><small>Unique membership ID</small><b>{selected.memberNumber||'Not assigned'}</b></div>
       <div><small>Membership level</small><b>{selected.membershipName||'No membership package'}</b></div>
-      <div><small>Membership status</small><b>{membershipDisplayStatus({status:selected.membershipStatus,sessionsIncluded:selected.membershipDetails?.sessionsIncluded,sessionsUsed:selected.membershipDetails?.sessionsUsed}).replaceAll('_',' ')}</b></div>
+      <div><small>Membership status</small><b>{selected.membershipStatus==='expired'&&selected.membershipDetails?.billingType==='membership'?'Renewal payment due':membershipDisplayStatus({status:selected.membershipStatus,sessionsIncluded:selected.membershipDetails?.sessionsIncluded,sessionsUsed:selected.membershipDetails?.sessionsUsed}).replaceAll('_',' ')}</b></div>
      </div>
     </section>
     {profileTab==='Details'&&<section className="sf-client-first-booking"><h3>Coupons applied</h3>
@@ -377,7 +377,7 @@ export default function OwnerClientDirectory({onBook,slug,onOpenPayments,onAtten
    </div></details>
    <p className="muted" role="status">{filtered.length} matching {filtered.length===1?'client':'clients'} · Filters apply together</p>
    {filtered.length?<div className="sf-client-directory-grid">{filtered.map(c=><article className="sf-client-summary" key={c.id}>
-    <div className="sf-client-summary-top"><span className="sf-client-avatar" aria-hidden="true">{c.name.split(' ').map(p=>p[0]).join('').slice(0,2).toUpperCase()}</span><div><h3 className="sf-client-name-membership"><span translate="no">{c.name}</span><MembershipBadge memberNumber={c.memberNumber} membershipName={c.membershipName} membershipStatus={c.membershipStatus} sessionsIncluded={c.membershipDetails?.sessionsIncluded} sessionsUsed={c.membershipDetails?.sessionsUsed} badge={c.membershipBadge}/></h3><p>{c.email||c.phone||'Contact not provided'}</p></div></div>
+    <div className="sf-client-summary-top"><span className="sf-client-avatar" aria-hidden="true">{c.name.split(' ').map(p=>p[0]).join('').slice(0,2).toUpperCase()}</span><div><h3 className="sf-client-name-membership"><span translate="no">{c.name}</span><MembershipBadge memberNumber={c.memberNumber} membershipName={c.membershipName} membershipStatus={c.membershipStatus} billingType={c.membershipDetails?.billingType} sessionsIncluded={c.membershipDetails?.sessionsIncluded} sessionsUsed={c.membershipDetails?.sessionsUsed} badge={c.membershipBadge}/></h3><p>{c.email||c.phone||'Contact not provided'}</p></div></div>
     {c.cardPayments&&<ClientCardPayments phone={c.phone} name={c.name} payments={c.cardPayments} onChange={()=>void reload(true)}/>}
     <ClientAttendance client={c} onSave={async(visit,status)=>{
      const saved=await onAttendance(visit,status);
