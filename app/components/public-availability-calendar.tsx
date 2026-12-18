@@ -14,10 +14,10 @@ const label=(date:string,options:Intl.DateTimeFormatOptions)=>
  dateObj(date).toLocaleDateString('en-US',{...options,timeZone:'UTC'});
 
 export default function PublicAvailabilityCalendar({
- date,anchor,mode,onMode,onAnchor,onSelect,days,loading
+ date,anchor,mode,onMode,onAnchor,onSelect,days,loading,interactionDisabled=false
 }:{
  date:string;anchor:string;mode:Mode;onMode:(v:Mode)=>void;onAnchor:(v:string)=>void;
- onSelect:(v:string)=>void;days:PublicCalendarDay[];loading:boolean;
+ onSelect:(v:string)=>void;days:PublicCalendarDay[];loading:boolean;interactionDisabled?:boolean;
 }){
  const byDay=new Map(days.map(day=>[day.date,day]));
  const start=dateObj(anchor);
@@ -42,13 +42,13 @@ export default function PublicAvailabilityCalendar({
   <div className="sf-public-calendar-toolbar">
    <div className="sf-public-calendar-modes" role="group" aria-label="Calendar view">
     {(['day','week','month'] as const).map(option=><button type="button" key={option}
-      className={mode===option?'primary':'outline'} aria-pressed={mode===option}
+      disabled={interactionDisabled} className={mode===option?'primary':'outline'} aria-pressed={mode===option}
       onClick={()=>onMode(option)}>{option==='day'?'Daily':option==='week'?'Weekly':'Monthly'}</button>)}
    </div>
    <div className="sf-public-calendar-navigation">
-    <button type="button" className="outline" aria-label="Previous calendar period" onClick={()=>go(-1)}><ChevronLeft size={17}/></button>
+    <button type="button" className="outline" aria-label="Previous calendar period" disabled={interactionDisabled} onClick={()=>go(-1)}><ChevronLeft size={17}/></button>
     <strong><CalendarDays size={16} aria-hidden="true"/> {title}</strong>
-    <button type="button" className="outline" aria-label="Next calendar period" onClick={()=>go(1)}><ChevronRight size={17}/></button>
+    <button type="button" className="outline" aria-label="Next calendar period" disabled={interactionDisabled} onClick={()=>go(1)}><ChevronRight size={17}/></button>
    </div>
   </div>
   {loading&&<p className="muted" role="status">Updating available times and session seats…</p>}
@@ -57,7 +57,7 @@ export default function PublicAvailabilityCalendar({
    {shown.map(key=>{
     const item=byDay.get(key);
     const disabled=key<today()||key>maxDate;
-    return <button type="button" key={key} disabled={disabled}
+    return <button type="button" key={key} disabled={disabled||interactionDisabled}
       aria-label={label(key,{weekday:'long',month:'long',day:'numeric'})+
         ', '+(item?item.available+' available start times':'availability not loaded')}
       aria-pressed={key===date}
