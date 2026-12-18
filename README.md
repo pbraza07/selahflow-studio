@@ -1,3 +1,9 @@
+# v1.3.278 release handoff — Automatic recovery of paid membership renewals
+
+Release source: v1.3.278
+
+The renewal worker checks existing Stripe subscriptions for confirmed renewal invoices when local paid access has ended and restores eligible credits using the same ledger as Stripe webhooks. The owner payment check uses the current subscription invoice when available. Recurring memberships waiting for payment show Renewal payment due in the owner view. Cash and Zelle renewals release credits after the business confirms receipt. One-time packages and paused or canceled enrollments are excluded from automatic recovery. No migration.
+
 # v1.3.277 release handoff — Scheduled sessions and waivers in the Service Catalog
 
 Release source: v1.3.277
