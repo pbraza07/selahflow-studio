@@ -83,3 +83,32 @@ export async function recordCashSale(pool,{owner,eventId,bookingId,memberNumber=
   await db.query('COMMIT');return {ok:true,bookingSettled:!!booking};
  }catch(e){await db.query('ROLLBACK');throw e;}finally{db.release();}
 }
+
+/** Correct a manual receipt's method without creating another sale or changing its amount. */
+export async function correctManualBookingPayment(pool,{owner,bookingId,paymentMethod,previousMethod,eventId}){
+ if(!['Cash','Zelle'].includes(paymentMethod)||!['cash','zelle'].includes(previousMethod))throw Error('Choose Cash or Zelle.');
+ const db=await pool.connect();
+ try{
+  await db.query('BEGIN');
+  const booking=(await db.query(`SELECT a.data,b.id AS business_id FROM appointments a
+   JOIN businesses b ON b.owner_id=a.owner AND b.status='active' WHERE a.owner=$1 AND a.id=$2 FOR UPDATE OF a`,[owner,bookingId])).rows[0];
+  const details=read(booking?.data);
+  if(details.paymentStatus!=='paid'||!['cash','zelle'].includes(details.paymentProvider)||!details.paymentReference)throw Error('This appointment has no editable manual payment.');
+  if(details.paymentProvider!==previousMethod)throw Error('The payment method changed. Reopen the appointment and try again.');
+  const provider=(await db.query('SELECT status FROM booking_payments WHERE booking_id=$1 AND business_id=$2 FOR UPDATE',[bookingId,booking.business_id])).rows[0];
+  if(provider?.status==='paid')throw Error('A Stripe payment is already recorded for this appointment.');
+  const saved=(await db.query("SELECT data FROM events WHERE id=$1 AND owner=$2 AND kind='cash_sale' FOR UPDATE",[details.paymentReference,owner])).rows[0];
+  const receipt=read(saved?.data);
+  if(receipt.bookingId!==bookingId||String(receipt.payment).toLowerCase()!==previousMethod+' recorded manually')throw Error('The original manual receipt could not be verified.');
+  const next=paymentMethod.toLowerCase();
+  if(next!==previousMethod){
+   await db.query("UPDATE events SET data=$1 WHERE owner=$2 AND id=$3",[JSON.stringify({...receipt,payment:paymentMethod+' recorded manually'}),owner,details.paymentReference]);
+   await db.query('UPDATE appointments SET data=$1 WHERE owner=$2 AND id=$3',[JSON.stringify({...details,paymentProvider:next}),owner,bookingId]);
+   await db.query("INSERT INTO events(id,owner,created,kind,data) VALUES($1,$2,$3,'payment_method_corrected',$4)",
+    [eventId,owner,new Date().toISOString(),JSON.stringify({bookingId,receiptId:details.paymentReference,previousMethod,paymentMethod:next})]);
+  }
+  await db.query('COMMIT');
+  return {paid:true,provider:next};
+ }catch(error){await db.query('ROLLBACK');throw error;}
+ finally{db.release();}
+}

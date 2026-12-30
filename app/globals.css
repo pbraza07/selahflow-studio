@@ -2335,3 +2335,7 @@ input[type="checkbox"]:focus-visible{outline:2px solid #236343;outline-offset:3p
 /* Synchronize the scheduled-session card with the selected calendar occurrence. */
 .public-page[data-selah-theme] .sf-scheduled-session-card.picked {background:var(--sf-selected)!important;color:var(--sf-on-selected)!important;border-color:var(--sf-button)!important;outline:2px solid var(--sf-button);outline-offset:-2px;}
 .public-page[data-selah-theme] .sf-scheduled-session-card.picked :is(strong,small){color:var(--sf-on-selected)!important;}
+
+.sf-schedule-payment{display:grid;gap:.65rem;border:1px solid var(--sf-border,var(--line));border-radius:12px;padding:1rem;margin:.8rem 0}
+.sf-schedule-payment h3,.sf-schedule-payment p{margin:0}
+.sf-schedule-payment .sf-inline-actions{display:flex;flex-wrap:wrap;gap:.6rem;align-items:end}

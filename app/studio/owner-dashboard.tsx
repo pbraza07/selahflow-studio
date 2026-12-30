@@ -24,6 +24,7 @@ import {easternClock,selectedSession as findBookingSession} from '../../server/s
 import OwnerMembershipRequests from '../components/owner-membership-requests';
 import WhatsAppShare from '../components/whatsapp-share';
 import OwnerOnsitePayment from '../components/owner-onsite-payment';
+import ScheduleBookingPayment from '../components/schedule-booking-payment';
 import AttendanceActions from '../components/attendance-actions';
 import SortableTable from '../components/sortable-table';
 import {useCallback,useEffect,useMemo,useRef,useState} from 'react';
@@ -192,7 +193,7 @@ useEffect(()=>{
  document.addEventListener('keydown',keyboard);
  return()=>{document.body.style.overflow=previous;document.removeEventListener('keydown',keyboard);desktop.removeEventListener('change',close);menuButton.current?.focus();};
 },[mobile]);
-async function refresh(forceConfig=false){try{const r=await fetch('/api/studio');const d=await r.json() as Any;if(r.status===401){window.location.assign('/login');return;}if(!r.ok)throw Error(d.error);if(forceConfig||!draftGuard.current){setConfig(d.config);setSavedConfig(JSON.stringify(d.config));}setReportBusinessName(d.reportBusinessName||d.config.name);setAppointments(d.appointments.map((booking:Any)=>booking.clientProfileDeleted?{...booking,...booking.calendarClientDetails}:booking));setScheduleRequests(d.scheduleRequests||[]);setEvents(d.events);setError('');}catch(e){setError((e as Error).message);}finally{setLoading(false);}}
+async function refresh(forceConfig=false){try{const r=await fetch('/api/studio');const d=await r.json() as Any;if(r.status===401){window.location.assign('/login');return;}if(!r.ok)throw Error(d.error);if(forceConfig||!draftGuard.current){setConfig(d.config);setSavedConfig(JSON.stringify(d.config));}setReportBusinessName(d.reportBusinessName||d.config.name);const updated=d.appointments.map((booking:Any)=>booking.clientProfileDeleted?{...booking,...booking.calendarClientDetails}:booking);setAppointments(updated);setAppointmentDetail((current:Any)=>current&&!current.bookingRequest?updated.find((booking:Any)=>booking.id===current.id)||current:current);setScheduleRequests(d.scheduleRequests||[]);setEvents(d.events);setError('');}catch(e){setError((e as Error).message);}finally{setLoading(false);}}
 const refreshTeamAllowance=useCallback(async()=>{try{
  const r=await fetch('/api/business',{cache:'no-store'}),d=await r.json();
  if(r.ok&&d.business){setTeamLimit(d.business.teamLimit??1);setCurrentPlan(d.business.planBenefits?.code||'free');setPlanBenefits(d.business.planBenefits||null);}
@@ -667,7 +668,7 @@ return <div className="app-shell" data-business-slug={publicSlug||businessSlug} 
  <p><strong>Quoted price:</strong> {cash(appointmentDetail.price||0)}</p>
  <p><strong>Duration:</strong> {appointmentDetail.duration} minutes</p>
  {appointmentDetail.waiverFollowup&&<p role="status">{appointmentDetail.waiverFollowup.status==='signed'?'Waiver signed after booking.':'Waiver pending · Signing link requested by email.'}</p>}
- {!appointmentDetail.bookingRequest&&<OwnerOnsitePayment appointment={appointmentDetail} config={config} onChanged={async()=>{await refresh();setAppointmentDetail(null);}}/>}{appointmentDetail.customAnswers&&Object.keys(appointmentDetail.customAnswers).length>0&&<div><h3>Booking questions</h3>{Object.entries(appointmentDetail.customAnswers).map(([question,answer])=><p key={question}><strong>{appointmentDetail.customFieldLabels?.[question]||config.bookingCustomFields?.find((field:Any)=>field.id===question)?.label||question}:</strong> {String(answer)}</p>)}</div>}
+ {!appointmentDetail.bookingRequest&&<ScheduleBookingPayment key={appointmentDetail.id} appointment={appointmentDetail} config={config} onChanged={async()=>{await refresh();}}/>}{appointmentDetail.customAnswers&&Object.keys(appointmentDetail.customAnswers).length>0&&<div><h3>Booking questions</h3>{Object.entries(appointmentDetail.customAnswers).map(([question,answer])=><p key={question}><strong>{appointmentDetail.customFieldLabels?.[question]||config.bookingCustomFields?.find((field:Any)=>field.id===question)?.label||question}:</strong> {String(answer)}</p>)}</div>}
  </div></section></div>}
   {rescheduling&&<div className="sf-roster-overlay" onMouseDown={e=>{if(e.target===e.currentTarget&&!rescheduleBusy)setRescheduling(null);}}><section id="sf-reschedule-dialog" className="sf-roster-dialog sf-session-reschedule-panel" role="dialog" aria-modal="true" aria-labelledby="sf-reschedule-title" tabIndex={-1}>
    <div className="sf-session-reschedule-heading">
@@ -757,7 +758,7 @@ return <div className="app-shell" data-business-slug={publicSlug||businessSlug} 
      const isAppointment=booking&&!booking.bookingRequest;
      return <article className="sf-roster-client" role="listitem" key={client.bookingId||i}>
      {isAppointment&&<><OwnerOnsitePayment appointment={booking} config={config} onChanged={refresh}/><AttendanceActions appointment={booking} busy={busy} onStatus={(a,s)=>void status(a,s)}/></>}
-     <div className="sf-roster-client-top"><div><strong>{i+1}. <span translate="no">{client.name}</span></strong><span className="sf-roster-status">{client.status}</span></div><small>Booking #{client.bookingId.slice(0,8)}</small></div>
+     <div className="sf-roster-client-top"><div><strong>{i+1}. {booking?<button className="outline small" type="button" onClick={()=>{setRosterSelection(null);openAppointmentDetail(booking);}}><span translate="no">{client.name}</span></button>:<span translate="no">{client.name}</span>}</strong><span className="sf-roster-status">{client.status}</span></div><small>Booking #{client.bookingId.slice(0,8)}</small></div>
      {isAppointment&&!['Cancelled','Declined'].includes(client.status)&&<button type="button" className="outline" disabled={busy} style={{margin:'12px 0',minHeight:42}} onClick={()=>void removeRosterCustomer(client)}>Cancel booking</button>}
      {view==='Calendar'&&booking&&<button type="button" className="outline" onClick={()=>{setRosterSelection(null);openAppointmentDetail(booking);}}>{booking.bookingRequest?'View request':'View appointment'}</button>}
      {view==='Calendar'&&booking&&<button type="button" className="outline" disabled={busy} onClick={()=>void deleteOwnerBooking(booking)}>{booking.bookingRequest?'Delete booking request':'Delete this appointment'}</button>}
