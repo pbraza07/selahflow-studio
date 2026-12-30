@@ -1,10 +1,12 @@
 'use client';
 import {useEffect,useRef,useState} from 'react';
 import {createPortal} from 'react-dom';
+import {containDialogFocus} from '../../server/dialog-focus.mjs';
 export default function OwnerEmailPaymentLink({appointment:a,label="Email payment link"}:{appointment:any;label?:string}){
  const [open,setOpen]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('');
  const dialog=useRef<HTMLElement>(null),key=useRef<string|null>(null);
- useEffect(()=>{if(!open)return;const old=document.activeElement as HTMLElement|null;dialog.current?.querySelector<HTMLButtonElement>('button')?.focus();const handler=(e:KeyboardEvent)=>{if(e.key==='Escape'&&!busy){e.preventDefault();e.stopPropagation();setOpen(false);}if(e.key==='Tab'){const nodes=Array.from(dialog.current?.querySelectorAll<HTMLButtonElement>('button:not(:disabled)')||[]),first=nodes[0],last=nodes.at(-1);if(e.shiftKey&&document.activeElement===first){e.preventDefault();last?.focus();}else if(!e.shiftKey&&document.activeElement===last){e.preventDefault();first?.focus();}}};document.addEventListener('keydown',handler,true);return()=>{document.removeEventListener('keydown',handler,true);if(old?.isConnected)old.focus();};},[open,busy]);
+ const sending=useRef(false);sending.current=busy;
+ useEffect(()=>{if(open&&dialog.current)return containDialogFocus(dialog.current,()=>{if(!sending.current)setOpen(false);});},[open]);
  if(a.sample||a.paymentStatus==='paid'||a.membershipCovered||a.status==='Cancelled'||!(Number(a.price)>=.5))return null;
  const validEmail=typeof a.email==='string'&&/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(a.email.trim());
  async function send(){setBusy(true);setError('');try{key.current??=crypto.randomUUID();const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),20000);let r;try{r=await fetch('/api/studio/payment-email',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({bookingId:a.id,key:key.current,confirmed:true,expectedEmail:a.email,expectedAmountCents:Math.round(Number(a.price)*100)}),signal:controller.signal});}finally{clearTimeout(timer);}const d=await r.json();if(!r.ok)throw Error(d.error||'Payment email unavailable.');setNotice(d.queued?'Payment-link email queued for '+d.destination+'. Delivery status is available in client booking messages.':'This payment-email request already exists. Check client booking messages for its delivery status.');key.current=null;setOpen(false);}catch(e:any){setError(e.name==='AbortError'?'The request timed out. Retry to check the same email request without queuing it twice.':e.message);}finally{setBusy(false);}}
