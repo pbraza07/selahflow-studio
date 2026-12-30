@@ -10,7 +10,7 @@ import {bookingPaymentPreview} from '../server/booking-payment-preview.mjs';
 import {startTerminalPayment,checkTerminalPayment,applyTerminalPayment,saveTerminalLocation,nativeConnectionToken} from '../server/terminal-payments.mjs';
 import {startBookingCheckout,startOwnerOnsiteCheckout} from '../server/stripe-checkout.mjs';
 import {bookingReceiptMessage} from '../server/booking-receipts.mjs';
-import {recordCashSale} from '../server/record-cash-sale.mjs';
+import {correctManualBookingPayment,recordCashSale} from '../server/record-cash-sale.mjs';
 import {saveCommissionSettings} from '../server/first-customer-commissions.mjs';
 async function fixture(t){
  const old={...process.env};Object.assign(process.env,{APP_ENV:'staging',STRIPE_SECRET_KEY:'sk_test_fixture',STRIPE_CONNECT_WEBHOOK_SECRET:'whsec_fixture'});
@@ -212,4 +212,21 @@ test('client card Zelle receipt checks the quoted amount and settles an appointm
  const receipt=(await query("SELECT data::jsonb AS data FROM events WHERE id=$1",[request.eventId])).rows[0].data;
  assert.equal(receipt.total,102.9);assert.equal(receipt.processingFee.feeCents,290);
  await assert.rejects(recordCashSale(pool,{...request,eventId:randomUUID()}),/already paid/);
+});
+
+test('owner can correct a manual appointment receipt without adding or changing its financial total',async t=>{
+ const {pool,bookingId,query}=await fixture(t);
+ const receiptId=randomUUID(),editId=randomUUID();
+ await recordCashSale(pool,{owner:'u1',eventId:receiptId,bookingId,expectedPrice:100,paymentMethod:'Cash',ownerManualReceipt:true,onsiteConfirmed:true});
+ const correction={owner:'u1',eventId:editId,bookingId,previousMethod:'cash',paymentMethod:'Zelle'};
+ await assert.rejects(correctManualBookingPayment(pool,{...correction,owner:'u2'}),/no editable manual payment/);
+ assert.deepEqual(await correctManualBookingPayment(pool,correction),{paid:true,provider:'zelle'});
+ const visit=JSON.parse((await query('SELECT data FROM appointments WHERE id=$1',[bookingId])).rows[0].data);
+ assert.equal(visit.paymentProvider,'zelle');assert.equal(visit.paymentReference,receiptId);
+ const [{data:receipt}]=(await query("SELECT data::jsonb AS data FROM events WHERE id=$1 AND kind='cash_sale'",[receiptId])).rows;
+ assert.equal(receipt.total,100);assert.equal(receipt.payment,'Zelle recorded manually');
+ assert.equal((await query("SELECT count(*)::int AS n FROM events WHERE kind='cash_sale'")).rows[0].n,1);
+ const audit=(await query("SELECT data::jsonb AS data FROM events WHERE id=$1 AND kind='payment_method_corrected'",[editId])).rows[0].data;
+ assert.equal(audit.previousMethod,'cash');assert.equal(audit.paymentMethod,'zelle');
+ await assert.rejects(correctManualBookingPayment(pool,{...correction,eventId:randomUUID()}),/method changed/);
 });

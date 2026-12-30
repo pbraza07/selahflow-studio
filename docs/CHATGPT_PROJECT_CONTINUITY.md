@@ -1,3 +1,9 @@
+# v1.3.280 release handoff — Appointment payments from Schedule
+
+Release source: v1.3.280
+
+Owners can select a client in Schedule and choose a payment type. They can confirm Cash or Zelle received for the booked amount, verify Stripe card collection, and correct the type of an existing manual receipt with an audit event. No migration.
+
 # v1.3.279 release handoff — Select scheduled sessions from the availability calendar
 
 Release source: v1.3.279
