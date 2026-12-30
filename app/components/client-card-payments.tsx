@@ -5,7 +5,7 @@ import WhatsAppShare from './whatsapp-share';
 import OwnerEmailPaymentLink from './owner-email-payment-link';
 type Due={kind:'membership'|'offlineMembership'|'booking'|'invoice'|'product';id:string;label:string;email:string;date?:string;price?:number;manualMethods?:string[]};
 export type CardPayments={due:Due[];methods:string[]};
-export default function ClientCardPayments({payments,name,phone,onChange}:{phone:string;payments:CardPayments;name:string;onChange:()=>void}){
+export default function ClientCardPayments({payments,name,phone,onChange}:{phone:string;payments:CardPayments;name:string;onChange:()=>Promise<void>|void}){
  const [busy,setBusy]=useState(false),[notice,setNotice]=useState('');
  const [recording,setRecording]=useState('');
  async function record(item:Due,method:string){
@@ -16,7 +16,7 @@ export default function ClientCardPayments({payments,name,phone,onChange}:{phone
    const payload=item.kind==='booking'?{action:'manualReceipt',confirmed:true,bookingId:item.id,expectedPrice:item.price,paymentMethod:method}:item.kind==='product'?{action:'confirmPayment',received:true,id:item.id}:{action:'confirmManualPayment',id:item.id,paymentMethod:method,requestId:crypto.randomUUID()};
    const response=await fetch('/api/studio/'+endpoint,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
    const result=await response.json();if(!response.ok)throw Error(result.error||'Payment could not be recorded.');
-   setRecording('');setNotice(method+' payment recorded.');onChange();
+   setRecording('');setNotice(method+' payment recorded.');await onChange();
   }catch(e){setNotice((e as Error).message);}finally{setBusy(false);}
  }
  const keys=useRef(new Map<string,string>());

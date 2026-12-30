@@ -1,3 +1,9 @@
+# v1.3.281 release handoff — Client-card payment actions at the top of Schedule appointments
+
+Release source: v1.3.281
+
+The Schedule appointment dialog shows the selected booking’s payment status and shares the Clients controls for payment email, Cash or Zelle receipt confirmation, and WhatsApp payment details. Stripe verification and manual receipt correction remain available. No migration.
+
 # v1.3.280 release handoff — Appointment payments from Schedule
 
 Release source: v1.3.280

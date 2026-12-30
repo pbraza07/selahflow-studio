@@ -2339,3 +2339,7 @@ input[type="checkbox"]:focus-visible{outline:2px solid #236343;outline-offset:3p
 .sf-schedule-payment{display:grid;gap:.65rem;border:1px solid var(--sf-border,var(--line));border-radius:12px;padding:1rem;margin:.8rem 0}
 .sf-schedule-payment h3,.sf-schedule-payment p{margin:0}
 .sf-schedule-payment .sf-inline-actions{display:flex;flex-wrap:wrap;gap:.6rem;align-items:end}
+
+.sf-schedule-payment .sf-card-payment{margin:0}
+.sf-schedule-payment .sf-card-payment>div>span:first-child{flex-basis:100%}
+.sf-schedule-payment>button{justify-self:start}
